@@ -13,5 +13,5 @@ if not exist "target\classes\edu\ieu\se360\wordhunt\network\GameServer.class" (
     call mvn dependency:copy-dependencies
 )
 
-java -cp "target\classes;target\dependency\*" edu.ieu.se360.wordhunt.network.GameServer
+java -cp "target\classes;src\main\resources;target\dependency\*" edu.ieu.se360.wordhunt.network.GameServer
 pause

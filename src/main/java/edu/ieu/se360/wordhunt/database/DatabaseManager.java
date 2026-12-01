@@ -1,5 +1,7 @@
 package edu.ieu.se360.wordhunt.database;
 
+import org.sqlite.SQLiteConfig;
+
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -88,7 +90,10 @@ public class DatabaseManager {
     }
 
     public Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(dbUrl);
+        SQLiteConfig config = new SQLiteConfig();
+        config.setBusyTimeout(5000);
+        config.enforceForeignKeys(true);
+        return DriverManager.getConnection(dbUrl, config.toProperties());
     }
 
     /**
@@ -104,6 +109,9 @@ public class DatabaseManager {
             }
             try (Connection conn = getConnection();
                  Statement stmt = conn.createStatement()) {
+                if (!dbUrl.contains("mode=memory") && !dbUrl.contains(":memory:")) {
+                    stmt.execute("PRAGMA journal_mode=WAL;");
+                }
 
                 String createUsersTable = """
                         CREATE TABLE IF NOT EXISTS users (

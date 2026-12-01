@@ -17,7 +17,8 @@ public class WordSubmissionResult implements Serializable {
         ALREADY_CLAIMED,
         NOT_IN_DICTIONARY,
         INVALID_LETTERS,
-        TOO_SHORT
+        TOO_SHORT,
+        MATCH_ENDED
     }
 
     // Convenience constants matching the status names directly

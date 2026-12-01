@@ -91,6 +91,16 @@ public class GameSession {
      */
     public synchronized WordSubmissionResult submitWord(String username, String word) {
         String safeUser = (username == null || username.isBlank()) ? "Unknown" : username.trim();
+        if (!active) {
+            return new WordSubmissionResult(
+                    WordSubmissionResult.Status.MATCH_ENDED,
+                    word != null ? word.trim().toUpperCase(Locale.ENGLISH) : "",
+                    safeUser,
+                    0,
+                    null,
+                    "Match is no longer active."
+            );
+        }
         PlayerScore playerScore = playerScores.computeIfAbsent(safeUser, PlayerScore::new);
 
         if (word == null) {
@@ -180,7 +190,7 @@ public class GameSession {
      * @return true if activated; false if already used in this match
      */
     public synchronized boolean activateDoubleScorePowerUp(String username) {
-        if (username == null || username.isBlank()) {
+        if (!active || username == null || username.isBlank()) {
             return false;
         }
         PlayerScore ps = playerScores.computeIfAbsent(username.trim(), PlayerScore::new);
@@ -199,11 +209,11 @@ public class GameSession {
      * @return the formatted hint string, or null if the player already used Hint or no unclaimed words remain
      */
     public synchronized String useHintPowerUp(String username) {
-        if (username == null || username.isBlank()) {
+        if (!active || username == null || username.isBlank()) {
             return null;
         }
-        PlayerScore ps = playerScores.computeIfAbsent(username.trim(), PlayerScore::new);
-        if (ps.isHintUsed()) {
+        PlayerScore ps = playerScores.get(username.trim());
+        if (ps == null || ps.isHintUsed()) {
             return null;
         }
         List<String> missedWords = getMissedHighValueWords(10);
@@ -223,7 +233,7 @@ public class GameSession {
      * @return a shuffled list of board characters, or null if already used
      */
     public synchronized List<Character> useShufflePowerUp(String username) {
-        if (username == null || username.isBlank()) {
+        if (!active || username == null || username.isBlank()) {
             return null;
         }
         PlayerScore ps = playerScores.computeIfAbsent(username.trim(), PlayerScore::new);
@@ -245,11 +255,11 @@ public class GameSession {
      *
      * @return ordered list of {@link PlayerScore} objects (descending by score)
      */
-    public List<PlayerScore> getSortedLeaderboard() {
+    public synchronized List<PlayerScore> getSortedLeaderboard() {
         if (playerScores.isEmpty()) {
             return Collections.emptyList();
         }
-        PriorityQueue<PlayerScore> maxHeap = new PriorityQueue<>(playerScores.size());
+        PriorityQueue<PlayerScore> maxHeap = new PriorityQueue<>();
         maxHeap.addAll(playerScores.values());
 
         List<PlayerScore> sortedLeaderboard = new ArrayList<>(maxHeap.size());
@@ -343,7 +353,7 @@ public class GameSession {
         return active;
     }
 
-    public void setActive(boolean active) {
+    public synchronized void setActive(boolean active) {
         this.active = active;
     }
 

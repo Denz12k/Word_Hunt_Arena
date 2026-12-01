@@ -117,7 +117,7 @@ public class GameArenaPanel extends JPanel {
         leaveMatchButton.setFont(new Font(MainClientApp.FONT_FAMILY, Font.BOLD, 12));
         leaveMatchButton.setBorder(new EmptyBorder(6, 12, 6, 12));
         leaveMatchButton.setToolTipText("Return to the Lobby immediately");
-        leaveMatchButton.addActionListener(e -> mainApp.returnToLobbyAfterMatch());
+        leaveMatchButton.addActionListener(e -> mainApp.leaveActiveMatchToLobby());
 
         JPanel rightHeaderGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
         rightHeaderGroup.setOpaque(false);
@@ -369,7 +369,7 @@ public class GameArenaPanel extends JPanel {
      * Resets the arena state and populates the 12 letter tiles when {@code MATCH_STARTED} arrives.
      */
     public void startNewMatch(List<Character> boardLetters, int durationSeconds) {
-        SwingUtilities.invokeLater(() -> {
+        Runnable resetTask = () -> {
             this.matchDurationSeconds = durationSeconds > 0 ? durationSeconds : 90;
             this.currentBoardLetters = new ArrayList<>(boardLetters != null ? boardLetters : Collections.emptyList());
 
@@ -381,6 +381,8 @@ public class GameArenaPanel extends JPanel {
             hintDisplayLabel.setText("[Hint]: Available (1x)");
             updateStatusBanner("[*] Match started! Claim words before your opponents!", new Color(255, 255, 255));
 
+            this.latestLeaderboard = Collections.emptyList();
+            liveScoreboardModel.setRowCount(0);
             lockedWordsListModel.clear();
             wordInputField.setText("");
             wordInputField.setEnabled(true);
@@ -399,7 +401,12 @@ public class GameArenaPanel extends JPanel {
 
             renderBoardTiles(this.currentBoardLetters);
             wordInputField.requestFocusInWindow();
-        });
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            resetTask.run();
+        } else {
+            SwingUtilities.invokeLater(resetTask);
+        }
     }
 
     /**

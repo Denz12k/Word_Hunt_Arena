@@ -13,4 +13,4 @@ if not exist "target\classes\edu\ieu\se360\wordhunt\gui\MainClientApp.class" (
     call mvn dependency:copy-dependencies
 )
 
-start "Word Hunt Arena - Client" javaw -cp "target\classes;target\dependency\*" edu.ieu.se360.wordhunt.gui.MainClientApp
+start "Word Hunt Arena - Client" javaw -cp "target\classes;src\main\resources;target\dependency\*" edu.ieu.se360.wordhunt.gui.MainClientApp

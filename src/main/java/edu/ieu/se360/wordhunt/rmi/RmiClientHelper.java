@@ -81,25 +81,52 @@ public class RmiClientHelper {
     // Convenience wrapper methods for Swing GUI and client usage
 
     public User login(String username, String password) throws RemoteException {
-        return getAuthService().login(username, password);
+        try {
+            return getAuthService().login(username, password);
+        } catch (RemoteException e) {
+            resetCachedStubs();
+            return getAuthService().login(username, password);
+        }
     }
 
     public User register(String username, String password) throws RemoteException {
-        return getAuthService().register(username, password);
+        try {
+            return getAuthService().register(username, password);
+        } catch (RemoteException e) {
+            resetCachedStubs();
+            return getAuthService().register(username, password);
+        }
     }
 
     public List<User> getTopPlayers(int limit) throws RemoteException {
-        List<User> list = getLeaderboardService().getTopPlayers(limit);
-        return list != null ? list : Collections.emptyList();
+        try {
+            List<User> list = getLeaderboardService().getTopPlayers(limit);
+            return list != null ? list : Collections.emptyList();
+        } catch (RemoteException e) {
+            resetCachedStubs();
+            List<User> list = getLeaderboardService().getTopPlayers(limit);
+            return list != null ? list : Collections.emptyList();
+        }
     }
 
     public List<MatchRecord> getMatchHistory(String username) throws RemoteException {
-        List<MatchRecord> list = getLeaderboardService().getMatchHistory(username);
-        return list != null ? list : Collections.emptyList();
+        try {
+            List<MatchRecord> list = getLeaderboardService().getMatchHistory(username);
+            return list != null ? list : Collections.emptyList();
+        } catch (RemoteException e) {
+            resetCachedStubs();
+            List<MatchRecord> list = getLeaderboardService().getMatchHistory(username);
+            return list != null ? list : Collections.emptyList();
+        }
     }
 
     public String requestHint(String username) throws RemoteException {
-        return getHintService().requestHint(username);
+        try {
+            return getHintService().requestHint(username);
+        } catch (RemoteException e) {
+            resetCachedStubs();
+            return getHintService().requestHint(username);
+        }
     }
 
     // Static lookup helpers for direct one-line resolution

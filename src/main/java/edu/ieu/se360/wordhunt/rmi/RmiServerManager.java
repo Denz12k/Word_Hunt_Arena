@@ -34,6 +34,7 @@ public class RmiServerManager {
     private final MatchDAO matchDAO;
 
     private Registry registry;
+    private boolean createdRegistry;
     private AuthRemoteServiceImpl authService;
     private LeaderboardRemoteServiceImpl leaderboardService;
     private HintRemoteServiceImpl hintService;
@@ -62,9 +63,11 @@ public class RmiServerManager {
         }
         try {
             registry = LocateRegistry.createRegistry(port);
+            createdRegistry = true;
             System.out.println("[RMI Server] Created new RMI Registry on port " + port);
         } catch (ExportException e) {
             registry = LocateRegistry.getRegistry(port);
+            createdRegistry = false;
             System.out.println("[RMI Server] Attached to existing RMI Registry on port " + port);
         }
 
@@ -127,6 +130,17 @@ public class RmiServerManager {
         unexportQuietly(authService);
         unexportQuietly(leaderboardService);
         unexportQuietly(hintService);
+        authService = null;
+        leaderboardService = null;
+        hintService = null;
+        if (createdRegistry && registry != null) {
+            try {
+                UnicastRemoteObject.unexportObject(registry, true);
+            } catch (NoSuchObjectException ignored) {
+            }
+            createdRegistry = false;
+        }
+        registry = null;
         System.out.println("[RMI Server] Stopped RMI services on port " + port);
     }
 

@@ -45,6 +45,7 @@ public final class Protocol {
     public static final String CMD_START_MATCH = "START_MATCH";
     public static final String CMD_SUBMIT_WORD = "SUBMIT_WORD";
     public static final String CMD_ACTIVATE_2X = "ACTIVATE_2X";
+    public static final String CMD_LEAVE_MATCH = "LEAVE_MATCH";
     public static final String CMD_LEAVE = "LEAVE";
 
     // Server -> Client Commands
@@ -86,6 +87,10 @@ public final class Protocol {
         return CMD_ACTIVATE_2X + DELIMITER + sanitize(username);
     }
 
+    public static String buildLeaveMatch(String username) {
+        return CMD_LEAVE_MATCH + DELIMITER + sanitize(username);
+    }
+
     public static String buildLeave(String username) {
         return CMD_LEAVE + DELIMITER + sanitize(username);
     }
@@ -105,7 +110,7 @@ public final class Protocol {
                 if (!first) {
                     sb.append(",");
                 }
-                sb.append(sanitize(user.trim()));
+                sb.append(sanitizeUsername(user.trim()));
                 first = false;
             }
         }
@@ -149,7 +154,7 @@ public final class Protocol {
                 if (i > 0) {
                     sb.append(",");
                 }
-                sb.append(sanitize(ps.getUsername()))
+                sb.append(sanitizeUsername(ps.getUsername()))
                         .append(":")
                         .append(ps.getScore())
                         .append(":")
@@ -269,6 +274,10 @@ public final class Protocol {
         } catch (NumberFormatException e) {
             return fallback;
         }
+    }
+
+    private static String sanitizeUsername(String input) {
+        return sanitize(input).replace(",", "").replace(":", "").trim();
     }
 
     private static String sanitize(String input) {

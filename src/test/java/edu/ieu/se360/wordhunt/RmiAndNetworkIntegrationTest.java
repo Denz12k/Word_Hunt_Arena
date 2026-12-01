@@ -393,4 +393,88 @@ class RmiAndNetworkIntegrationTest {
         assertTrue(dict.isValidWord("MARKET"), "Dictionary must contain common word 'MARKET'");
         assertTrue(dict.isValidWord("PLANET"), "Dictionary must contain common word 'PLANET'");
     }
+
+    @Test
+    @DisplayName("Match continues if at least one player remains, and terminates immediately when all players leave")
+    void testMatchTerminatesOnlyWhenAllPlayersLeave() throws Exception {
+        int testPort = findFreePort();
+        userDAO.registerUser("Ali", "pass123");
+        userDAO.registerUser("Efe", "pass456");
+
+        GameServer server = new GameServer(testPort, 90, userDAO, matchDAO, null);
+        server.startAsync();
+
+        long deadline = System.currentTimeMillis() + 3000;
+        while (!server.isRunning() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(25);
+        }
+        assertTrue(server.isRunning(), "GameServer must be running");
+
+        CountDownLatch bothInLobby = new CountDownLatch(2);
+        CountDownLatch firstMatchStarted = new CountDownLatch(2);
+        CountDownLatch secondMatchStarted = new CountDownLatch(2);
+        AtomicReference<CountDownLatch> activeStartLatch = new AtomicReference<>(firstMatchStarted);
+
+        ServerMessageListener listener = new ServerMessageListener() {
+            @Override
+            public void onLobbyUsersUpdated(List<String> usernames) {
+                if (usernames.contains("Ali") && usernames.contains("Efe")) {
+                    bothInLobby.countDown();
+                }
+            }
+
+            @Override
+            public void onMatchStarted(List<Character> boardLetters, int durationSeconds) {
+                activeStartLatch.get().countDown();
+            }
+        };
+
+        GameClient aliClient = new GameClient("localhost", testPort, listener);
+        GameClient efeClient = new GameClient("localhost", testPort, listener);
+
+        try {
+            aliClient.connect("Ali");
+            efeClient.connect("Efe");
+            assertTrue(bothInLobby.await(5, TimeUnit.SECONDS), "Both Ali and Efe must join lobby");
+
+            // 1. Start first match
+            aliClient.startMatch("Ali");
+            assertTrue(firstMatchStarted.await(5, TimeUnit.SECONDS), "Both clients should receive first MATCH_STARTED");
+            GameSession firstSession = server.getActiveSession();
+            assertNotNull(firstSession);
+            assertTrue(firstSession.isActive());
+
+            // 2. Only Ali leaves -> match must CONTINUE because Efe is still playing
+            aliClient.leaveMatch("Ali");
+            Thread.sleep(200);
+            assertSame(firstSession, server.getActiveSession(), "Match must still be active while Efe remains");
+            assertTrue(server.getActiveSession().isActive());
+
+            // Ali trying to start a new match while Efe is still in-game must NOT replace the active session
+            aliClient.startMatch("Ali");
+            Thread.sleep(200);
+            assertSame(firstSession, server.getActiveSession(), "New match must not start while a player is still in the match");
+
+            // 3. Efe also leaves -> all players have left, match must terminate immediately
+            efeClient.leaveMatch("Efe");
+            long terminateDeadline = System.currentTimeMillis() + 3000;
+            while (server.getActiveSession() != null && System.currentTimeMillis() < terminateDeadline) {
+                Thread.sleep(25);
+            }
+            assertNull(server.getActiveSession(), "Active session must be cleared once all players leave");
+            assertFalse(firstSession.isActive(), "First session must be marked inactive");
+
+            // 4. Now Ali can immediately start a brand new match
+            activeStartLatch.set(secondMatchStarted);
+            aliClient.startMatch("Ali");
+            assertTrue(secondMatchStarted.await(5, TimeUnit.SECONDS), "Both clients should receive second MATCH_STARTED after previous match ended");
+            assertNotNull(server.getActiveSession());
+            assertNotSame(firstSession, server.getActiveSession());
+            assertTrue(server.getActiveSession().isActive());
+        } finally {
+            aliClient.disconnect();
+            efeClient.disconnect();
+            server.stop();
+        }
+    }
 }

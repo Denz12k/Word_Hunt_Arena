@@ -23,3 +23,7 @@ Thumbs.db
 # Temporary audit/proposal files (keep repo clean)
 proje_degerlendirme.md
 SE360_Proje_Fikri_Kelime_Avi_Arenasi.pdf
+
+# Packaged client distribution (local sharing only)
+Word_Hunt_Arena_Client/
+Word_Hunt_Arena_Client.zip

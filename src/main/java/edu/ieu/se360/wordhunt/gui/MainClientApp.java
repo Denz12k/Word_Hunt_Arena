@@ -56,8 +56,9 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
     private final RmiClientHelper rmiClientHelper;
     private final GameClient gameClient;
 
-    private User currentUser;
-    private String currentCard = CARD_LOGIN;
+    private volatile User currentUser;
+    private volatile String currentCard = CARD_LOGIN;
+    private ResultDialog activeResultDialog;
 
     public MainClientApp() {
         super("Word Hunt Arena — Multiplayer Real-Time Word Game");
@@ -147,12 +148,19 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
      * Transition callback invoked on the EDT after RMI authentication + TCP socket connection succeed.
      */
     public void onLoginSuccess(User authenticatedUser) {
+        if (!gameClient.isConnected()) {
+            this.currentUser = null;
+            showScreen(CARD_LOGIN);
+            return;
+        }
         this.currentUser = authenticatedUser;
         setTitle("Word Hunt Arena — Player: " + authenticatedUser.getUsername());
         lobbyPanel.clearChat();
         lobbyPanel.appendSystemChatMessage("Welcome to Word Hunt Arena, " + authenticatedUser.getUsername() + "!");
         lobbyPanel.onEnterLobby(authenticatedUser);
-        showScreen(CARD_LOBBY);
+        if (!CARD_ARENA.equals(currentCard)) {
+            showScreen(CARD_LOBBY);
+        }
     }
 
     /**
@@ -170,6 +178,7 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
 
             @Override
             protected void done() {
+                closeActiveResultDialog();
                 currentUser = null;
                 setTitle("Word Hunt Arena — Multiplayer Real-Time Word Game");
                 loginPanel.resetFieldsForLogout();
@@ -182,9 +191,35 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
     /**
      * Called when the user clicks "Back to Lobby" on the {@link ResultDialog}.
      */
+    /**
+     * Called when the user clicks "Leave Match" during an active match.
+     * Notifies the server via {@code LEAVE_MATCH} and returns to the lobby screen.
+     */
+    public void leaveActiveMatchToLobby() {
+        gameArenaPanel.disableMatchControls();
+        if (gameClient != null && gameClient.isConnected() && currentUser != null) {
+            gameClient.leaveMatch(currentUser.getUsername());
+        }
+        returnToLobbyAfterMatch();
+    }
+
     public void returnToLobbyAfterMatch() {
+        closeActiveResultDialog();
+        if (currentUser == null || gameClient == null || !gameClient.isConnected()) {
+            showScreen(CARD_LOGIN);
+            return;
+        }
         showScreen(CARD_LOBBY);
         lobbyPanel.refreshRmiDataAsync();
+    }
+
+    private void closeActiveResultDialog() {
+        if (activeResultDialog != null) {
+            if (activeResultDialog.isDisplayable()) {
+                activeResultDialog.dispose();
+            }
+            activeResultDialog = null;
+        }
     }
 
     private void shutdownAndExit() {
@@ -250,9 +285,20 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
         SwingUtilities.invokeLater(() -> {
             gameArenaPanel.disableMatchControls();
             gameArenaPanel.updateTimerTick(0);
+            if (!CARD_ARENA.equals(currentCard)) {
+                if (CARD_LOBBY.equals(currentCard)) {
+                    lobbyPanel.refreshRmiDataAsync();
+                }
+                return;
+            }
             List<PlayerScore> finalStandings = gameArenaPanel.getLatestLeaderboard();
+            closeActiveResultDialog();
             ResultDialog dialog = new ResultDialog(this, winnerUsername, winnerScore, finalStandings, missedWords);
+            activeResultDialog = dialog;
             dialog.setVisible(true);
+            if (activeResultDialog == dialog) {
+                activeResultDialog = null;
+            }
         });
     }
 
@@ -274,6 +320,7 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
     @Override
     public void onConnectionClosed(String reason) {
         SwingUtilities.invokeLater(() -> {
+            closeActiveResultDialog();
             if (currentUser != null && !CARD_LOGIN.equals(currentCard)) {
                 JOptionPane.showMessageDialog(
                         this,
@@ -286,6 +333,9 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
                 loginPanel.resetFieldsForLogout();
                 loginPanel.showStatus("Disconnected: " + reason, COLOR_DANGER);
                 showScreen(CARD_LOGIN);
+            } else if (CARD_LOGIN.equals(currentCard)) {
+                currentUser = null;
+                loginPanel.showStatus("Disconnected: " + reason, COLOR_DANGER);
             }
         });
     }

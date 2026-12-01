@@ -81,18 +81,21 @@ public class ClientHandler implements Runnable {
 
         switch (command) {
             case Protocol.CMD_CHAT -> {
-                String message = parts.length > 2 ? parts[2] : (parts.length > 1 ? parts[1] : "");
+                String message = parts.length > 2 ? parts[2] : "";
                 server.handleChat(boundUser, message);
             }
             case Protocol.CMD_START_MATCH -> {
-                server.handleStartMatch(boundUser);
+                server.handleStartMatch(boundUser, this);
             }
             case Protocol.CMD_SUBMIT_WORD -> {
-                String word = parts.length > 2 ? parts[2].trim() : (parts.length > 1 ? parts[1].trim() : "");
+                String word = parts.length > 2 ? parts[2].trim() : "";
                 server.handleSubmitWord(boundUser, word, this);
             }
             case Protocol.CMD_ACTIVATE_2X -> {
                 server.handleActivate2x(boundUser, this);
+            }
+            case Protocol.CMD_LEAVE_MATCH -> {
+                server.handleLeaveMatch(boundUser);
             }
             case Protocol.CMD_LEAVE -> {
                 server.handleLeave(boundUser, this);

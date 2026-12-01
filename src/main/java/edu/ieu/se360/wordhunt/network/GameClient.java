@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+
 /**
  * TCP Socket client used by the Swing GUI to communicate with {@link GameServer}.
  * Spawns a dedicated background {@code Listener Thread} to read incoming messages
@@ -55,10 +56,19 @@ public class GameClient {
         if (connected) {
             return;
         }
-        socket = new Socket(host, port);
-        in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-        out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
-        connected = true;
+        try {
+            socket = new Socket(host, port);
+            in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
+            connected = true;
+        } catch (IOException e) {
+            connected = false;
+            closeSocketResources();
+            throw e;
+        }
+
+
+
 
         listenerThread = new Thread(this::listenLoop, "WordHunt-ClientListener");
         listenerThread.setDaemon(true);
@@ -94,8 +104,30 @@ public class GameClient {
                 connected = false;
                 notifyConnectionClosed("Connection lost: " + e.getMessage());
             }
+        } finally {
+            closeSocketResources();
         }
     }
+
+    private synchronized void closeSocketResources() {
+        try {
+            if (in != null) {
+                in.close();
+            }
+        } catch (IOException ignored) {
+        }
+        if (out != null) {
+            out.close();
+        }
+        try {
+            if (socket != null && !socket.isClosed()) {
+                socket.close();
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+
 
     /**
      * Parses a raw message from the server and notifies all registered {@link ServerMessageListener}s.
@@ -120,14 +152,14 @@ public class GameClient {
                 String csv = parts.length > 1 ? parts[1] : "";
                 List<String> users = Protocol.parseCommaSeparatedList(csv);
                 for (ServerMessageListener l : listeners) {
-                    l.onLobbyUsersUpdated(users);
+                    try { l.onLobbyUsersUpdated(users); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_CHAT_MSG -> {
                 String sender = parts.length > 1 ? parts[1] : "";
                 String msg = parts.length > 2 ? parts[2] : "";
                 for (ServerMessageListener l : listeners) {
-                    l.onChatMessage(sender, msg);
+                    try { l.onChatMessage(sender, msg); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_MATCH_STARTED -> {
@@ -135,13 +167,13 @@ public class GameClient {
                 int duration = parts.length > 2 ? Protocol.parseIntSafe(parts[2], 90) : 90;
                 List<Character> boardLetters = Protocol.parseBoardLetters(lettersCsv);
                 for (ServerMessageListener l : listeners) {
-                    l.onMatchStarted(boardLetters, duration);
+                    try { l.onMatchStarted(boardLetters, duration); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_TIMER_TICK -> {
                 int remaining = parts.length > 1 ? Protocol.parseIntSafe(parts[1], 0) : 0;
                 for (ServerMessageListener l : listeners) {
-                    l.onTimerTick(remaining);
+                    try { l.onTimerTick(remaining); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_WORD_LOCKED -> {
@@ -149,21 +181,21 @@ public class GameClient {
                 String word = parts.length > 2 ? parts[2] : "";
                 int points = parts.length > 3 ? Protocol.parseIntSafe(parts[3], 0) : 0;
                 for (ServerMessageListener l : listeners) {
-                    l.onWordLocked(user, word, points);
+                    try { l.onWordLocked(user, word, points); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_WORD_REJECTED -> {
                 String word = parts.length > 1 ? parts[1] : "";
                 String reason = parts.length > 2 ? parts[2] : "Rejected";
                 for (ServerMessageListener l : listeners) {
-                    l.onWordRejected(word, reason);
+                    try { l.onWordRejected(word, reason); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_SCOREBOARD_UPDATE -> {
                 String payload = parts.length > 1 ? parts[1] : "";
                 List<PlayerScore> leaderboard = Protocol.parseScoreboard(payload);
                 for (ServerMessageListener l : listeners) {
-                    l.onScoreboardUpdate(leaderboard);
+                    try { l.onScoreboardUpdate(leaderboard); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_MATCH_ENDED -> {
@@ -172,20 +204,20 @@ public class GameClient {
                 String missedCsv = parts.length > 3 ? parts[3] : "";
                 List<String> missedWords = Protocol.parseCommaSeparatedList(missedCsv);
                 for (ServerMessageListener l : listeners) {
-                    l.onMatchEnded(winner, winnerScore, missedWords);
+                    try { l.onMatchEnded(winner, winnerScore, missedWords); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_2X_ACTIVATED -> {
                 String user = parts.length > 1 ? parts[1] : "";
                 boolean success = parts.length > 2 && Boolean.parseBoolean(parts[2].trim());
                 for (ServerMessageListener l : listeners) {
-                    l.onDoubleScoreActivated(user, success);
+                    try { l.onDoubleScoreActivated(user, success); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_ERROR -> {
                 String reason = parts.length > 1 ? parts[1] : "Server error";
                 for (ServerMessageListener l : listeners) {
-                    l.onServerError(reason);
+                    try { l.onServerError(reason); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             default -> {
@@ -242,6 +274,14 @@ public class GameClient {
 
     public void activateDoubleScore() {
         activateDoubleScore(this.username);
+    }
+
+    public void leaveMatch(String username) {
+        sendRawMessage(Protocol.buildLeaveMatch(username));
+    }
+
+    public void leaveMatch() {
+        leaveMatch(this.username);
     }
 
     public void leaveLobby(String username) {

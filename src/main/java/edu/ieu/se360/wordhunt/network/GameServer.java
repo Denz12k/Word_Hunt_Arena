@@ -56,11 +56,12 @@ public class GameServer {
     private final ScheduledExecutorService timerScheduler;
     private final CopyOnWriteArrayList<ClientHandler> clients;
     private final ConcurrentHashMap<String, ClientHandler> lobbyClientsByUsername;
+    private final Set<String> activeMatchPlayers;
 
     private ServerSocket serverSocket;
     private volatile boolean running;
     private volatile GameSession activeSession;
-    private ScheduledFuture<?> timerTask;
+    private volatile ScheduledFuture<?> timerTask;
     private final AtomicInteger remainingSeconds;
 
     public GameServer() {
@@ -98,6 +99,7 @@ public class GameServer {
         });
         this.clients = new CopyOnWriteArrayList<>();
         this.lobbyClientsByUsername = new ConcurrentHashMap<>();
+        this.activeMatchPlayers = ConcurrentHashMap.newKeySet();
         this.remainingSeconds = new AtomicInteger(0);
 
         if (this.rmiServerManager != null) {
@@ -201,6 +203,13 @@ public class GameServer {
             }
         }
 
+        String previousUsername = handler.getUsername();
+        if (previousUsername != null && !previousUsername.isBlank() && !previousUsername.equalsIgnoreCase(trimmed)) {
+            lobbyClientsByUsername.entrySet().removeIf(e ->
+                    e.getKey().equalsIgnoreCase(previousUsername) && e.getValue() == handler);
+            removePlayerFromActiveMatch(previousUsername, "changed username");
+        }
+
         handler.setUsername(trimmed);
         lobbyClientsByUsername.put(trimmed, handler);
         clients.addIfAbsent(handler);
@@ -212,6 +221,7 @@ public class GameServer {
         GameSession session = this.activeSession;
         if (session != null && session.isActive()) {
             session.addPlayer(trimmed);
+            activeMatchPlayers.add(normalizeUsername(trimmed));
             if (rmiServerManager != null) {
                 rmiServerManager.setActiveGameSession(session);
             }
@@ -229,7 +239,7 @@ public class GameServer {
         }
         String safeUser = (username == null || username.isBlank()) ? "Player" : username.trim();
         System.out.println("[Chat] " + safeUser + ": " + message);
-        broadcast(Protocol.buildChatMsg(safeUser, message));
+        broadcastToLobby(Protocol.buildChatMsg(safeUser, message));
     }
 
     /**
@@ -238,19 +248,29 @@ public class GameServer {
      * and initial {@code SCOREBOARD_UPDATE}, and starts the 90-second countdown timer.
      */
     public synchronized void handleStartMatch(String startedByUsername) {
+        handleStartMatch(startedByUsername, null);
+    }
+
+    public synchronized void handleStartMatch(String startedByUsername, ClientHandler sender) {
         if (activeSession != null && activeSession.isActive()) {
             System.out.println("[Match] Match start requested by " + startedByUsername + ", but a match is already in progress.");
+            if (sender != null) {
+                sender.sendMessage(Protocol.buildError("A match is already in progress. Please wait until all players finish or leave."));
+            }
             return;
         }
 
         cancelCurrentTimer();
 
         GameSession newSession = new GameSession();
+        activeMatchPlayers.clear();
         for (String user : lobbyClientsByUsername.keySet()) {
             newSession.addPlayer(user);
+            activeMatchPlayers.add(normalizeUsername(user));
         }
         if (startedByUsername != null && !startedByUsername.isBlank()) {
             newSession.addPlayer(startedByUsername.trim());
+            activeMatchPlayers.add(normalizeUsername(startedByUsername));
         }
 
         this.activeSession = newSession;
@@ -264,7 +284,7 @@ public class GameServer {
                 + " | Board: " + newSession.getBoardLetters()
                 + " | Duration: " + matchDurationSeconds + "s");
 
-        broadcast(Protocol.buildMatchStarted(newSession.getBoardLetters(), matchDurationSeconds));
+        broadcastToLobby(Protocol.buildMatchStarted(newSession.getBoardLetters(), matchDurationSeconds));
         broadcastScoreboardUpdate(newSession);
 
         startCountdownTimer(newSession, matchDurationSeconds);
@@ -275,23 +295,33 @@ public class GameServer {
      */
     private void startCountdownTimer(GameSession session, int durationSeconds) {
         remainingSeconds.set(durationSeconds);
-        timerTask = timerScheduler.scheduleAtFixedRate(() -> {
+        final ScheduledFuture<?>[] selfRef = new ScheduledFuture<?>[1];
+        ScheduledFuture<?> scheduled = timerScheduler.scheduleAtFixedRate(() -> {
             try {
-                if (activeSession != session || !session.isActive()) {
-                    cancelCurrentTimer();
-                    return;
-                }
-                int timeLeft = remainingSeconds.decrementAndGet();
-                if (timeLeft >= 0) {
-                    broadcast(Protocol.buildTimerTick(timeLeft));
-                }
-                if (timeLeft <= 0) {
-                    endMatch();
+                synchronized (GameServer.this) {
+                    if (activeSession != session || !session.isActive()) {
+                        if (selfRef[0] != null) {
+                            selfRef[0].cancel(false);
+                        }
+                        if (timerTask == selfRef[0]) {
+                            timerTask = null;
+                        }
+                        return;
+                    }
+                    int timeLeft = remainingSeconds.decrementAndGet();
+                    if (timeLeft >= 0) {
+                        broadcastToMatchPlayers(Protocol.buildTimerTick(timeLeft));
+                    }
+                    if (timeLeft <= 0) {
+                        endMatch();
+                    }
                 }
             } catch (Exception e) {
                 System.err.println("[Match Timer] Error in timer tick: " + e.getMessage());
             }
         }, 1, 1, TimeUnit.SECONDS);
+        selfRef[0] = scheduled;
+        timerTask = scheduled;
     }
 
     /**
@@ -308,12 +338,18 @@ public class GameServer {
             }
             return;
         }
+        if (!activeMatchPlayers.contains(normalizeUsername(username))) {
+            if (sender != null) {
+                sender.sendMessage(Protocol.buildWordRejected(word, "You have already left the active match."));
+            }
+            return;
+        }
 
         WordSubmissionResult result = session.submitWord(username, word);
         if (result.isSuccess()) {
             System.out.println("[Match] WORD_LOCKED: " + result.getUsername()
                     + " -> " + result.getWord() + " (+" + result.getPointsAwarded() + " pts)");
-            broadcast(Protocol.buildWordLocked(result.getUsername(), result.getWord(), result.getPointsAwarded()));
+            broadcastToMatchPlayers(Protocol.buildWordLocked(result.getUsername(), result.getWord(), result.getPointsAwarded()));
             broadcastScoreboardUpdate(session);
         } else {
             String reason = formatRejectionReason(result);
@@ -339,7 +375,7 @@ public class GameServer {
      */
     public synchronized void handleActivate2x(String username, ClientHandler sender) {
         GameSession session = this.activeSession;
-        if (session == null || !session.isActive()) {
+        if (session == null || !session.isActive() || !activeMatchPlayers.contains(normalizeUsername(username))) {
             return;
         }
         boolean activated = session.activateDoubleScorePowerUp(username);
@@ -352,12 +388,48 @@ public class GameServer {
     /**
      * Handles {@code LEAVE|username}.
      */
+    /**
+     * Handles {@code LEAVE_MATCH|username}.
+     * Removes the player from the active match roster while keeping them connected in the lobby.
+     * If all players in the match have left, terminates the match and stops the countdown timer.
+     */
+    public synchronized void handleLeaveMatch(String username) {
+        removePlayerFromActiveMatch(username, "left the match");
+    }
+
+    private synchronized void removePlayerFromActiveMatch(String username, String reason) {
+        GameSession session = this.activeSession;
+        if (session == null || !session.isActive() || username == null || username.isBlank()) {
+            return;
+        }
+        String normalized = normalizeUsername(username);
+        if (activeMatchPlayers.remove(normalized)) {
+            System.out.println("[Match] Player '" + username.trim() + "' " + reason
+                    + " (Remaining active players: " + activeMatchPlayers.size() + ")");
+            if (activeMatchPlayers.isEmpty()) {
+                session.setActive(false);
+                cancelCurrentTimer();
+                this.activeSession = null;
+                this.remainingSeconds.set(0);
+                if (rmiServerManager != null) {
+                    rmiServerManager.setActiveGameSession(null);
+                }
+                System.out.println("[Match] All players left the match. Match terminated and countdown timer stopped.");
+            }
+        }
+    }
+
+    private static String normalizeUsername(String username) {
+        return username == null ? "" : username.trim().toLowerCase(Locale.ENGLISH);
+    }
+
     public synchronized void handleLeave(String username, ClientHandler handler) {
         if (username != null && !username.isBlank()) {
             String trimmed = username.trim();
             lobbyClientsByUsername.entrySet().removeIf(e ->
                     e.getKey().equalsIgnoreCase(trimmed) && (handler == null || e.getValue() == handler));
             System.out.println("[Lobby] Player left: " + trimmed);
+            removePlayerFromActiveMatch(trimmed, "left the lobby");
         }
         if (handler != null) {
             clients.remove(handler);
@@ -379,6 +451,7 @@ public class GameServer {
                     e.getKey().equalsIgnoreCase(user) && e.getValue() == handler);
             if (removed) {
                 System.out.println("[Lobby] Removed disconnected player: " + user);
+                removePlayerFromActiveMatch(user, "disconnected");
                 broadcastLobbyUsers();
             }
         }
@@ -441,7 +514,12 @@ public class GameServer {
         String matchEndedMsg = Protocol.buildMatchEnded(winnerUsername, winnerScore, missedWords);
 
         System.out.println("[Match] Match Ended! Winner: " + winnerUsername + " (" + winnerScore + " pts) | Missed Words: " + missedWords);
-        broadcast(matchEndedMsg);
+        broadcastToMatchPlayers(matchEndedMsg);
+        activeMatchPlayers.clear();
+        this.activeSession = null;
+        if (rmiServerManager != null) {
+            rmiServerManager.setActiveGameSession(null);
+        }
     }
 
     private void cancelCurrentTimer() {
@@ -465,15 +543,44 @@ public class GameServer {
         }
     }
 
+    /**
+     * Broadcasts a protocol message only to authenticated players currently in the lobby.
+     */
+    public void broadcastToLobby(String message) {
+        if (message == null) {
+            return;
+        }
+        for (ClientHandler client : lobbyClientsByUsername.values()) {
+            if (client != null && client.isConnected()) {
+                client.sendMessage(message);
+            }
+        }
+    }
+
+    /**
+     * Broadcasts a match-specific message only to players still active in the current match.
+     */
+    public void broadcastToMatchPlayers(String message) {
+        if (message == null) {
+            return;
+        }
+        for (Map.Entry<String, ClientHandler> entry : lobbyClientsByUsername.entrySet()) {
+            ClientHandler client = entry.getValue();
+            if (client != null && client.isConnected() && activeMatchPlayers.contains(normalizeUsername(entry.getKey()))) {
+                client.sendMessage(message);
+            }
+        }
+    }
+
     private void broadcastLobbyUsers() {
         List<String> usernames = new ArrayList<>(lobbyClientsByUsername.keySet());
         Collections.sort(usernames, String.CASE_INSENSITIVE_ORDER);
-        broadcast(Protocol.buildLobbyUsers(usernames));
+        broadcastToLobby(Protocol.buildLobbyUsers(usernames));
     }
 
     private void broadcastScoreboardUpdate(GameSession session) {
         if (session != null) {
-            broadcast(Protocol.buildScoreboardUpdate(session.getSortedLeaderboard()));
+            broadcastToMatchPlayers(Protocol.buildScoreboardUpdate(session.getSortedLeaderboard()));
         }
     }
 
@@ -494,6 +601,7 @@ public class GameServer {
         }
         clients.clear();
         lobbyClientsByUsername.clear();
+        activeMatchPlayers.clear();
 
         clientThreadPool.shutdownNow();
 
@@ -516,6 +624,12 @@ public class GameServer {
 
     public void setActiveSession(GameSession activeSession) {
         this.activeSession = activeSession;
+        activeMatchPlayers.clear();
+        if (activeSession != null) {
+            for (String player : activeSession.getPlayerScores().keySet()) {
+                activeMatchPlayers.add(normalizeUsername(player));
+            }
+        }
         if (rmiServerManager != null) {
             rmiServerManager.setActiveGameSession(activeSession);
         }
