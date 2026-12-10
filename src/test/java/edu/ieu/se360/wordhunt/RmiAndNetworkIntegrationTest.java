@@ -142,16 +142,25 @@ class RmiAndNetworkIntegrationTest {
     @Test
     @DisplayName("Protocol builds and parses all client/server TCP messages accurately")
     void testProtocolBuildingAndParsing() {
-        // Test MATCH_STARTED building and board parsing
+        // Test MATCH_STARTED building and board parsing (120s match duration)
         List<Character> board = Arrays.asList('K', 'A', 'L', 'E', 'M', 'S', 'I', 'N', 'R', 'T', 'O', 'U');
-        String matchStartedMsg = Protocol.buildMatchStarted(board, 90);
-        assertEquals("MATCH_STARTED|K,A,L,E,M,S,I,N,R,T,O,U|90", matchStartedMsg);
+        String matchStartedMsg = Protocol.buildMatchStarted(board, 120);
+        assertEquals("MATCH_STARTED|K,A,L,E,M,S,I,N,R,T,O,U|120", matchStartedMsg);
 
         String[] parts = Protocol.splitMessage(matchStartedMsg);
         assertEquals(3, parts.length);
         assertEquals(Protocol.MSG_MATCH_STARTED, parts[0]);
         assertEquals(board, Protocol.parseBoardLetters(parts[1]));
-        assertEquals(90, Protocol.parseIntSafe(parts[2], 0));
+        assertEquals(120, Protocol.parseIntSafe(parts[2], 0));
+
+        // Test personal timer tick, extra time, free letter, and trade protocol builders
+        assertEquals("TIMER_TICK|45|75", Protocol.buildTimerTick(45, 75));
+        assertEquals("EXTRA_TIME_ACTIVATED|Deniz|30|150", Protocol.buildExtraTimeActivated("Deniz", 30, 150));
+        assertEquals("FREE_LETTER_GRANTED|Deniz|W", Protocol.buildFreeLetterGranted("Deniz", 'w'));
+        assertEquals("TRADE_OFFER_RECEIVED|TRADE-1|Deniz|A|10|15", Protocol.buildTradeOfferReceived("TRADE-1", "Deniz", 'a', 10, 15));
+        assertEquals("TRADE_COMPLETED|TRADE-1|Deniz|Zeynep|A|10", Protocol.buildTradeCompleted("TRADE-1", "Deniz", "Zeynep", 'a', 10));
+        assertEquals("TRADE_EXPIRED|TRADE-1|Deniz|A|Timed out", Protocol.buildTradeExpired("TRADE-1", "Deniz", 'a', "Timed out"));
+        assertEquals("TRADE_REJECTED|No opponent", Protocol.buildTradeRejected("No opponent"));
 
         // Test SCOREBOARD_UPDATE building and parsing
         List<PlayerScore> leaderboard = Arrays.asList(
@@ -401,7 +410,7 @@ class RmiAndNetworkIntegrationTest {
         userDAO.registerUser("Ali", "pass123");
         userDAO.registerUser("Efe", "pass456");
 
-        GameServer server = new GameServer(testPort, 90, userDAO, matchDAO, null);
+        GameServer server = new GameServer(testPort, 120, userDAO, matchDAO, null);
         server.startAsync();
 
         long deadline = System.currentTimeMillis() + 3000;
@@ -474,6 +483,255 @@ class RmiAndNetworkIntegrationTest {
         } finally {
             aliClient.disconnect();
             efeClient.disconnect();
+            server.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("TCP Integration: ACTIVATE_EXTRA_TIME (+30s), USE_FREE_LETTER, and TRADE_OFFER -> TRADE_ACCEPT -> TRADE_COMPLETED")
+    void testExtraTimeFreeLetterAndTradeTcpIntegration() throws Exception {
+        int testPort = findFreePort();
+        userDAO.registerUser("Deniz", "pass123");
+        userDAO.registerUser("Zeynep", "pass456");
+
+        GameServer server = new GameServer(testPort, 120, userDAO, matchDAO, null);
+        server.startAsync();
+
+        long deadline = System.currentTimeMillis() + 3000;
+        while (!server.isRunning() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(25);
+        }
+        assertTrue(server.isRunning(), "GameServer must be running");
+
+        CountDownLatch bothInLobby = new CountDownLatch(2);
+        CountDownLatch matchStarted = new CountDownLatch(2);
+        CountDownLatch extraTimeBroadcast = new CountDownLatch(2);
+        CountDownLatch freeLetterLatch = new CountDownLatch(1);
+        CountDownLatch tradeOfferReceivedBySeller = new CountDownLatch(1);
+        CountDownLatch tradeCompletedBroadcast = new CountDownLatch(2);
+        CountDownLatch scoreboardUpdatedAfterTrade = new CountDownLatch(1);
+
+        AtomicReference<Integer> extraTimeAddedRef = new AtomicReference<>(0);
+        AtomicReference<Integer> extraTimeNewRemainingRef = new AtomicReference<>(0);
+        AtomicReference<Character> freeLetterRef = new AtomicReference<>('\0');
+        AtomicReference<String> receivedOfferIdRef = new AtomicReference<>();
+        AtomicReference<String> completedSellerRef = new AtomicReference<>();
+        AtomicReference<String> completedBuyerRef = new AtomicReference<>();
+        AtomicReference<Character> completedLetterRef = new AtomicReference<>('\0');
+        AtomicReference<Integer> completedPointsRef = new AtomicReference<>(0);
+        AtomicReference<List<PlayerScore>> latestScoresRef = new AtomicReference<>();
+
+        ServerMessageListener denizListener = new ServerMessageListener() {
+            @Override
+            public void onLobbyUsersUpdated(List<String> usernames) {
+                if (usernames.contains("Deniz") && usernames.contains("Zeynep")) {
+                    bothInLobby.countDown();
+                }
+            }
+
+            @Override
+            public void onMatchStarted(List<Character> boardLetters, int durationSeconds) {
+                matchStarted.countDown();
+            }
+
+            @Override
+            public void onExtraTimeActivated(String username, int addedSeconds, int newRemainingSeconds) {
+                if ("Deniz".equals(username)) {
+                    extraTimeAddedRef.set(addedSeconds);
+                    extraTimeNewRemainingRef.set(newRemainingSeconds);
+                    extraTimeBroadcast.countDown();
+                }
+            }
+
+            @Override
+            public void onFreeLetterGranted(String username, char letter) {
+                if ("Deniz".equals(username)) {
+                    freeLetterRef.set(letter);
+                    freeLetterLatch.countDown();
+                }
+            }
+
+            @Override
+            public void onTradeCompleted(String offerId, String buyer, String seller, char letter, int points) {
+                completedBuyerRef.set(buyer);
+                completedSellerRef.set(seller);
+                completedLetterRef.set(letter);
+                completedPointsRef.set(points);
+                tradeCompletedBroadcast.countDown();
+            }
+
+            @Override
+            public void onScoreboardUpdate(List<PlayerScore> leaderboard) {
+                latestScoresRef.set(leaderboard);
+                for (PlayerScore ps : leaderboard) {
+                    if ("Zeynep".equals(ps.getUsername()) && ps.getScore() >= 12) {
+                        scoreboardUpdatedAfterTrade.countDown();
+                    }
+                }
+            }
+        };
+
+        ServerMessageListener zeynepListener = new ServerMessageListener() {
+            @Override
+            public void onLobbyUsersUpdated(List<String> usernames) {
+                if (usernames.contains("Deniz") && usernames.contains("Zeynep")) {
+                    bothInLobby.countDown();
+                }
+            }
+
+            @Override
+            public void onMatchStarted(List<Character> boardLetters, int durationSeconds) {
+                matchStarted.countDown();
+            }
+
+            @Override
+            public void onExtraTimeActivated(String username, int addedSeconds, int newRemainingSeconds) {
+                if ("Deniz".equals(username)) {
+                    extraTimeBroadcast.countDown();
+                }
+            }
+
+            @Override
+            public void onTradeOfferReceived(String offerId, String buyer, char letter, int points, int timeoutSeconds) {
+                if ("Deniz".equals(buyer) && letter == 'A' && points == 12) {
+                    receivedOfferIdRef.set(offerId);
+                    tradeOfferReceivedBySeller.countDown();
+                }
+            }
+
+            @Override
+            public void onTradeCompleted(String offerId, String buyer, String seller, char letter, int points) {
+                tradeCompletedBroadcast.countDown();
+            }
+        };
+
+        GameClient denizClient = new GameClient("localhost", testPort, denizListener);
+        GameClient zeynepClient = new GameClient("localhost", testPort, zeynepListener);
+
+        try {
+            denizClient.connect("Deniz");
+            zeynepClient.connect("Zeynep");
+            assertTrue(bothInLobby.await(5, TimeUnit.SECONDS), "Both players must join lobby");
+
+            denizClient.startMatch("Deniz");
+            assertTrue(matchStarted.await(5, TimeUnit.SECONDS), "Both players must receive MATCH_STARTED");
+
+            // Install deterministic 12-letter board containing 'A'
+            List<Character> board = Arrays.asList('S', 'T', 'O', 'N', 'E', 'A', 'R', 'U', 'I', 'L', 'C', 'P');
+            GameSession knownSession = new GameSession(board);
+            knownSession.addPlayer("Deniz");
+            knownSession.addPlayer("Zeynep");
+            server.setActiveSession(knownSession);
+
+            // 1. ACTIVATE_EXTRA_TIME (+30s)
+            denizClient.activateExtraTime("Deniz");
+            assertTrue(extraTimeBroadcast.await(5, TimeUnit.SECONDS), "Both clients must receive EXTRA_TIME_ACTIVATED");
+            assertEquals(30, extraTimeAddedRef.get());
+            assertTrue(extraTimeNewRemainingRef.get() >= 145, "New remaining time should be ~150s, was: " + extraTimeNewRemainingRef.get());
+
+            // 2. USE_FREE_LETTER
+            denizClient.useFreeLetter("Deniz");
+            assertTrue(freeLetterLatch.await(5, TimeUnit.SECONDS), "Deniz must receive FREE_LETTER_GRANTED");
+            char granted = freeLetterRef.get();
+            assertTrue(granted >= 'A' && granted <= 'Z', "Granted free letter must be A-Z");
+            assertFalse(board.contains(granted), "Granted free letter must not be on the starting board");
+
+            // 3. TRADE_OFFER -> TRADE_ACCEPT -> TRADE_COMPLETED
+            denizClient.sendTradeOffer("Deniz", 'A', 12);
+            assertTrue(tradeOfferReceivedBySeller.await(5, TimeUnit.SECONDS), "Zeynep must receive TRADE_OFFER_RECEIVED");
+            String offerId = receivedOfferIdRef.get();
+            assertNotNull(offerId);
+
+            zeynepClient.acceptTradeOffer("Zeynep", offerId);
+            assertTrue(tradeCompletedBroadcast.await(5, TimeUnit.SECONDS), "Both clients must receive TRADE_COMPLETED");
+            assertEquals("Deniz", completedBuyerRef.get());
+            assertEquals("Zeynep", completedSellerRef.get());
+            assertEquals('A', completedLetterRef.get());
+            assertEquals(12, completedPointsRef.get());
+
+            assertTrue(scoreboardUpdatedAfterTrade.await(5, TimeUnit.SECONDS), "Scoreboard must reflect Zeynep's +12 bonus points");
+            List<PlayerScore> scores = latestScoresRef.get();
+            assertNotNull(scores);
+            PlayerScore zeynepScore = scores.stream().filter(p -> "Zeynep".equals(p.getUsername())).findFirst().orElse(null);
+            PlayerScore denizScore = scores.stream().filter(p -> "Deniz".equals(p.getUsername())).findFirst().orElse(null);
+            assertNotNull(zeynepScore);
+            assertNotNull(denizScore);
+            assertEquals(12, zeynepScore.getScore(), "Seller Zeynep must gain +12 points");
+            assertEquals(0, denizScore.getScore(), "Buyer Deniz must NOT lose any points");
+        } finally {
+            denizClient.disconnect();
+            zeynepClient.disconnect();
+            server.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("RMI Hint Eligibility Guard: requestHint returns null when player's time is 0s or player left match")
+    void testRmiHintEligibilityValidatorDeniesIneligiblePlayers() throws Exception {
+        List<Character> board = Arrays.asList('S', 'T', 'O', 'N', 'E', 'A', 'R', 'U', 'I', 'L', 'C', 'P');
+        GameSession session = new GameSession(board);
+        session.addPlayer("TimeUpPlayer");
+        session.addPlayer("ActivePlayer");
+
+        hintService.setActiveSession(session);
+        // Simulate server eligibility validator: only ActivePlayer has remaining time > 0 and is in match
+        hintService.setEligibilityValidator(username -> "ActivePlayer".equalsIgnoreCase(username));
+
+        assertNull(hintService.requestHint("TimeUpPlayer"),
+                "Hint must be denied (null) when eligibilityValidator returns false (time 0s or left match)");
+        assertFalse(session.getPlayerScore("TimeUpPlayer").isHintUsed(),
+                "Denied hint request must not consume the player's hint power-up");
+
+        String activeHint = hintService.requestHint("ActivePlayer");
+        assertNotNull(activeHint, "Eligible active player with remaining time > 0 must receive a hint");
+        assertTrue(activeHint.contains("_"));
+    }
+
+    @Test
+    @DisplayName("Duplicate JOIN_LOBBY on an already-joined socket returns ERROR and preserves original identity")
+    void testDuplicateJoinLobbyOnSameSocketReturnsError() throws Exception {
+        int testPort = findFreePort();
+        GameServer server = new GameServer(testPort, 120, userDAO, matchDAO, null);
+        server.startAsync();
+
+        long deadline = System.currentTimeMillis() + 3000;
+        while (!server.isRunning() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(25);
+        }
+        assertTrue(server.isRunning(), "GameServer must be running");
+
+        CountDownLatch joinedLatch = new CountDownLatch(1);
+        CountDownLatch errorLatch = new CountDownLatch(1);
+        AtomicReference<String> errorMsgRef = new AtomicReference<>();
+
+        ServerMessageListener listener = new ServerMessageListener() {
+            @Override
+            public void onLobbyUsersUpdated(List<String> usernames) {
+                if (usernames.contains("Deniz")) {
+                    joinedLatch.countDown();
+                }
+            }
+
+            @Override
+            public void onServerError(String reason) {
+                errorMsgRef.set(reason);
+                errorLatch.countDown();
+            }
+        };
+
+        GameClient client = new GameClient("localhost", testPort, listener);
+        try {
+            client.connect("Deniz");
+            assertTrue(joinedLatch.await(5, TimeUnit.SECONDS), "Initial JOIN_LOBBY for Deniz must succeed");
+
+            // Send a second JOIN_LOBBY on the exact same connected socket
+            client.joinLobby("ImpostorName");
+            assertTrue(errorLatch.await(5, TimeUnit.SECONDS), "Second JOIN_LOBBY on same socket must return ERROR");
+            assertNotNull(errorMsgRef.get());
+            assertTrue(errorMsgRef.get().toLowerCase().contains("already joined"),
+                    "Error message should indicate socket already joined lobby, was: " + errorMsgRef.get());
+        } finally {
+            client.disconnect();
             server.stop();
         }
     }

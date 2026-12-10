@@ -37,9 +37,16 @@ public interface ServerMessageListener {
     }
 
     /**
-     * Invoked every second when {@code TIMER_TICK|remainingSeconds} is received.
+     * Invoked every second when {@code TIMER_TICK|remainingSeconds} (or {@code TIMER_TICK|myRemaining|maxMatchRemaining}) is received.
      */
     default void onTimerTick(int remainingSeconds) {
+    }
+
+    /**
+     * Invoked every second when {@code TIMER_TICK|myRemainingSeconds|maxMatchRemainingSeconds} is received,
+     * providing both the player's personal remaining time and the maximum remaining time across all active players.
+     */
+    default void onPlayerTimerTick(int myRemainingSeconds, int maxMatchRemainingSeconds) {
     }
 
     /**
@@ -70,6 +77,42 @@ public interface ServerMessageListener {
      * Invoked when {@code 2X_ACTIVATED|username|success} is received.
      */
     default void onDoubleScoreActivated(String username, boolean success) {
+    }
+
+    /**
+     * Invoked when {@code EXTRA_TIME_ACTIVATED|username|addedSeconds|newRemainingSeconds} is received.
+     */
+    default void onExtraTimeActivated(String username, int addedSeconds, int newRemainingSeconds) {
+    }
+
+    /**
+     * Invoked when {@code FREE_LETTER_GRANTED|username|letter} is received.
+     */
+    default void onFreeLetterGranted(String username, char letter) {
+    }
+
+    /**
+     * Invoked when {@code TRADE_OFFER_RECEIVED|offerId|buyer|letter|points|timeoutSeconds} is received.
+     */
+    default void onTradeOfferReceived(String offerId, String buyer, char letter, int points, int timeoutSeconds) {
+    }
+
+    /**
+     * Invoked when {@code TRADE_COMPLETED|offerId|buyer|seller|letter|points} is received.
+     */
+    default void onTradeCompleted(String offerId, String buyer, String seller, char letter, int points) {
+    }
+
+    /**
+     * Invoked when {@code TRADE_EXPIRED|offerId|buyer|letter|reason} is received.
+     */
+    default void onTradeExpired(String offerId, String buyer, char letter, String reason) {
+    }
+
+    /**
+     * Invoked when {@code TRADE_REJECTED|reason} is received.
+     */
+    default void onTradeRejected(String reason) {
     }
 
     /**

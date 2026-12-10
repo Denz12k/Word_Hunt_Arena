@@ -131,4 +131,44 @@ public class ConfigManager {
     public void setMinWordLength(int minWordLength) {
         config.setMinWordLength(minWordLength);
     }
+
+    public int getExtraTimeSeconds() {
+        return config.getExtraTimeSeconds();
+    }
+
+    public void setExtraTimeSeconds(int extraTimeSeconds) {
+        config.setExtraTimeSeconds(extraTimeSeconds);
+    }
+
+    public int getMaxPowerUpsPerMatch() {
+        return config.getMaxPowerUpsPerMatch();
+    }
+
+    public void setMaxPowerUpsPerMatch(int maxPowerUpsPerMatch) {
+        config.setMaxPowerUpsPerMatch(maxPowerUpsPerMatch);
+    }
+
+    public int getTradeOfferTimeoutSeconds() {
+        return config.getTradeOfferTimeoutSeconds();
+    }
+
+    public void setTradeOfferTimeoutSeconds(int tradeOfferTimeoutSeconds) {
+        config.setTradeOfferTimeoutSeconds(tradeOfferTimeoutSeconds);
+    }
+
+    public int getMinTradeOfferPoints() {
+        return config.getMinTradeOfferPoints();
+    }
+
+    public void setMinTradeOfferPoints(int minTradeOfferPoints) {
+        config.setMinTradeOfferPoints(minTradeOfferPoints);
+    }
+
+    public int getMaxTradeOfferPoints() {
+        return config.getMaxTradeOfferPoints();
+    }
+
+    public void setMaxTradeOfferPoints(int maxTradeOfferPoints) {
+        config.setMaxTradeOfferPoints(maxTradeOfferPoints);
+    }
 }

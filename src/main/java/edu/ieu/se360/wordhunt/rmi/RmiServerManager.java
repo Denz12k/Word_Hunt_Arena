@@ -11,6 +11,7 @@ import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
 import java.rmi.server.ExportException;
 import java.rmi.server.UnicastRemoteObject;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -38,6 +39,9 @@ public class RmiServerManager {
     private AuthRemoteServiceImpl authService;
     private LeaderboardRemoteServiceImpl leaderboardService;
     private HintRemoteServiceImpl hintService;
+    private volatile GameSession pendingActiveSession;
+    private volatile Supplier<GameSession> sessionSupplier;
+    private volatile Predicate<String> hintEligibilityValidator;
     private volatile boolean running;
 
     public RmiServerManager() {
@@ -76,6 +80,15 @@ public class RmiServerManager {
         if (hintService == null) {
             hintService = new HintRemoteServiceImpl();
         }
+        if (pendingActiveSession != null) {
+            hintService.setActiveSession(pendingActiveSession);
+        }
+        if (sessionSupplier != null) {
+            hintService.setSessionSupplier(sessionSupplier);
+        }
+        if (hintEligibilityValidator != null) {
+            hintService.setEligibilityValidator(hintEligibilityValidator);
+        }
 
         registry.rebind(AUTH_SERVICE_NAME, authService);
         registry.rebind(AUTH_SERVICE_ALIAS, authService);
@@ -97,6 +110,7 @@ public class RmiServerManager {
      * Updates the active {@link GameSession} reference used by {@link HintRemoteServiceImpl}.
      */
     public void setActiveGameSession(GameSession session) {
+        this.pendingActiveSession = session;
         if (hintService != null) {
             hintService.setActiveSession(session);
         }
@@ -106,8 +120,20 @@ public class RmiServerManager {
      * Sets a dynamic supplier for the active {@link GameSession} on {@link HintRemoteServiceImpl}.
      */
     public void setSessionSupplier(Supplier<GameSession> supplier) {
+        this.sessionSupplier = supplier;
         if (hintService != null) {
             hintService.setSessionSupplier(supplier);
+        }
+    }
+
+    /**
+     * Sets a player eligibility validator on {@link HintRemoteServiceImpl}
+     * (persisted across {@link #start()} so pre-start bindings are never lost).
+     */
+    public void setHintEligibilityValidator(Predicate<String> validator) {
+        this.hintEligibilityValidator = validator;
+        if (hintService != null) {
+            hintService.setEligibilityValidator(validator);
         }
     }
 

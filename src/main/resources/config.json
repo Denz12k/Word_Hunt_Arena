@@ -2,7 +2,12 @@
   "serverHost": "localhost",
   "tcpPort": 5555,
   "rmiPort": 1099,
-  "matchDurationSeconds": 90,
+  "matchDurationSeconds": 120,
   "boardSize": 12,
-  "minWordLength": 3
+  "minWordLength": 3,
+  "extraTimeSeconds": 30,
+  "maxPowerUpsPerMatch": 3,
+  "tradeOfferTimeoutSeconds": 15,
+  "minTradeOfferPoints": 5,
+  "maxTradeOfferPoints": 25
 }

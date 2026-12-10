@@ -131,4 +131,22 @@ class DatabaseDAOTest {
         List<MatchRecord> aliHistory = matchDAO.getUserMatchHistory("Ali");
         assertEquals(2, aliHistory.size(), "Ali's history must not include Alice's match");
     }
+
+    @Test
+    @DisplayName("MatchDAO skips malformed non-numeric summary entries without inserting bogus match_players rows")
+    void testMatchDaoSkipsMalformedSummaryEntries() {
+        assertTrue(matchDAO.saveMatch("Deniz", 90, "Deniz: 90, BogusPlayer: NOT_A_NUMBER, FakeEntry: abc, Zeynep: 65"));
+
+        List<MatchRecord> denizHistory = matchDAO.getUserMatchHistory("Deniz");
+        assertEquals(1, denizHistory.size(), "Valid player Deniz must be indexed in match_players");
+
+        List<MatchRecord> zeynepHistory = matchDAO.getUserMatchHistory("Zeynep");
+        assertEquals(1, zeynepHistory.size(), "Valid player Zeynep must be indexed in match_players");
+
+        List<MatchRecord> bogusHistory = matchDAO.getUserMatchHistory("BogusPlayer");
+        assertTrue(bogusHistory.isEmpty(), "Malformed entry 'BogusPlayer: NOT_A_NUMBER' must NOT be inserted into match_players");
+
+        List<MatchRecord> fakeHistory = matchDAO.getUserMatchHistory("FakeEntry");
+        assertTrue(fakeHistory.isEmpty(), "Malformed entry 'FakeEntry: abc' must NOT be inserted into match_players");
+    }
 }

@@ -80,8 +80,8 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
 
     private void initFrame() {
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        setSize(1120, 760);
-        setMinimumSize(new Dimension(960, 660));
+        setSize(1160, 820);
+        setMinimumSize(new Dimension(980, 700));
         setLocationRelativeTo(null);
 
         cardContainer.add(loginPanel, CARD_LOGIN);
@@ -222,6 +222,16 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
         }
     }
 
+    private void closeActiveResultDialogWithoutReturningToLobby() {
+        if (activeResultDialog != null) {
+            ResultDialog dialog = activeResultDialog;
+            activeResultDialog = null;
+            if (dialog.isDisplayable()) {
+                dialog.closeWithoutReturningToLobby();
+            }
+        }
+    }
+
     private void shutdownAndExit() {
         try {
             if (gameClient != null && gameClient.isConnected()) {
@@ -250,14 +260,15 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
     @Override
     public void onMatchStarted(List<Character> boardLetters, int durationSeconds) {
         SwingUtilities.invokeLater(() -> {
+            closeActiveResultDialogWithoutReturningToLobby();
             gameArenaPanel.startNewMatch(boardLetters, durationSeconds);
             showScreen(CARD_ARENA);
         });
     }
 
     @Override
-    public void onTimerTick(int remainingSeconds) {
-        gameArenaPanel.updateTimerTick(remainingSeconds);
+    public void onPlayerTimerTick(int myRemainingSeconds, int maxMatchRemainingSeconds) {
+        gameArenaPanel.updatePlayerTimerTick(myRemainingSeconds, maxMatchRemainingSeconds);
     }
 
     @Override
@@ -281,10 +292,40 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
     }
 
     @Override
+    public void onExtraTimeActivated(String username, int addedSeconds, int newRemainingSeconds) {
+        gameArenaPanel.onExtraTimeActivated(username, addedSeconds, newRemainingSeconds);
+    }
+
+    @Override
+    public void onFreeLetterGranted(String username, char letter) {
+        gameArenaPanel.onFreeLetterGranted(username, letter);
+    }
+
+    @Override
+    public void onTradeOfferReceived(String offerId, String buyer, char letter, int points, int timeoutSeconds) {
+        gameArenaPanel.onTradeOfferReceived(offerId, buyer, letter, points, timeoutSeconds);
+    }
+
+    @Override
+    public void onTradeCompleted(String offerId, String buyer, String seller, char letter, int points) {
+        gameArenaPanel.onTradeCompleted(offerId, buyer, seller, letter, points);
+    }
+
+    @Override
+    public void onTradeExpired(String offerId, String buyer, char letter, String reason) {
+        gameArenaPanel.onTradeExpired(offerId, buyer, letter, reason);
+    }
+
+    @Override
+    public void onTradeRejected(String reason) {
+        gameArenaPanel.onTradeRejected(reason);
+    }
+
+    @Override
     public void onMatchEnded(String winnerUsername, int winnerScore, List<String> missedWords) {
         SwingUtilities.invokeLater(() -> {
             gameArenaPanel.disableMatchControls();
-            gameArenaPanel.updateTimerTick(0);
+            gameArenaPanel.updatePlayerTimerTick(0, 0);
             if (!CARD_ARENA.equals(currentCard)) {
                 if (CARD_LOBBY.equals(currentCard)) {
                     lobbyPanel.refreshRmiDataAsync();
@@ -305,6 +346,10 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
     @Override
     public void onServerError(String reason) {
         SwingUtilities.invokeLater(() -> {
+            if (CARD_ARENA.equals(currentCard)) {
+                gameArenaPanel.onServerErrorInArena(reason);
+                return;
+            }
             if (CARD_LOBBY.equals(currentCard)) {
                 lobbyPanel.appendSystemChatMessage("Server Alert: " + reason);
             }
@@ -320,6 +365,7 @@ public class MainClientApp extends JFrame implements ServerMessageListener {
     @Override
     public void onConnectionClosed(String reason) {
         SwingUtilities.invokeLater(() -> {
+            gameArenaPanel.disableMatchControls();
             closeActiveResultDialog();
             if (currentUser != null && !CARD_LOGIN.equals(currentCard)) {
                 JOptionPane.showMessageDialog(

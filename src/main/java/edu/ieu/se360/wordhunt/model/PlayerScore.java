@@ -1,6 +1,7 @@
 package edu.ieu.se360.wordhunt.model;
 
 import java.io.Serializable;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -18,6 +19,11 @@ public class PlayerScore implements Serializable, Comparable<PlayerScore> {
     private volatile boolean hintUsed;
     private volatile boolean doubleScoreUsed;
     private volatile boolean shuffleUsed;
+    private volatile boolean extraTimeUsed;
+    private volatile boolean freeLetterUsed;
+    private volatile Character freeLetter;
+    private volatile int powerUpsUsedCount;
+    private volatile boolean tradeCompleted;
 
     public PlayerScore() {
     }
@@ -34,6 +40,11 @@ public class PlayerScore implements Serializable, Comparable<PlayerScore> {
         this.hintUsed = false;
         this.doubleScoreUsed = false;
         this.shuffleUsed = false;
+        this.extraTimeUsed = false;
+        this.freeLetterUsed = false;
+        this.freeLetter = null;
+        this.powerUpsUsedCount = 0;
+        this.tradeCompleted = false;
     }
 
     public synchronized void addPoints(int points) {
@@ -43,6 +54,31 @@ public class PlayerScore implements Serializable, Comparable<PlayerScore> {
 
     public synchronized void addScoreOnly(int points) {
         this.score += points;
+    }
+
+    /**
+     * Adds bonus points (e.g., from letter trading) to the player's score
+     * without incrementing {@code wordsFoundCount}.
+     */
+    public synchronized void addBonusPoints(int points) {
+        this.score += points;
+    }
+
+    /**
+     * Checks whether the player is still within the match power-up budget.
+     */
+    public boolean canUseMorePowerUps(int maxAllowed) {
+        return this.powerUpsUsedCount < maxAllowed;
+    }
+
+    /**
+     * Atomically increments the number of tactical power-ups used by this player in the match.
+     *
+     * @return the updated count of power-ups used
+     */
+    public synchronized int incrementPowerUpsUsed() {
+        this.powerUpsUsedCount++;
+        return this.powerUpsUsedCount;
     }
 
     public String getUsername() {
@@ -101,6 +137,46 @@ public class PlayerScore implements Serializable, Comparable<PlayerScore> {
         this.shuffleUsed = shuffleUsed;
     }
 
+    public boolean isExtraTimeUsed() {
+        return extraTimeUsed;
+    }
+
+    public void setExtraTimeUsed(boolean extraTimeUsed) {
+        this.extraTimeUsed = extraTimeUsed;
+    }
+
+    public boolean isFreeLetterUsed() {
+        return freeLetterUsed;
+    }
+
+    public void setFreeLetterUsed(boolean freeLetterUsed) {
+        this.freeLetterUsed = freeLetterUsed;
+    }
+
+    public Character getFreeLetter() {
+        return freeLetter;
+    }
+
+    public void setFreeLetter(Character freeLetter) {
+        this.freeLetter = freeLetter;
+    }
+
+    public int getPowerUpsUsedCount() {
+        return powerUpsUsedCount;
+    }
+
+    public void setPowerUpsUsedCount(int powerUpsUsedCount) {
+        this.powerUpsUsedCount = powerUpsUsedCount;
+    }
+
+    public boolean isTradeCompleted() {
+        return tradeCompleted;
+    }
+
+    public void setTradeCompleted(boolean tradeCompleted) {
+        this.tradeCompleted = tradeCompleted;
+    }
+
     /**
      * Compares PlayerScore objects in descending order of score,
      * then descending order of wordsFoundCount, then ascending alphabetical order of username.
@@ -135,12 +211,18 @@ public class PlayerScore implements Serializable, Comparable<PlayerScore> {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         PlayerScore that = (PlayerScore) o;
-        return Objects.equals(username, that.username);
+        if (this.username == null && that.username == null) {
+            return true;
+        }
+        if (this.username == null || that.username == null) {
+            return false;
+        }
+        return this.username.equalsIgnoreCase(that.username);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(username);
+        return username == null ? 0 : username.toLowerCase(Locale.ENGLISH).hashCode();
     }
 
     @Override
@@ -150,6 +232,8 @@ public class PlayerScore implements Serializable, Comparable<PlayerScore> {
                 ", score=" + score +
                 ", wordsFoundCount=" + wordsFoundCount +
                 ", doubleScoreActive=" + doubleScoreActive +
+                ", powerUpsUsedCount=" + powerUpsUsedCount +
+                ", tradeCompleted=" + tradeCompleted +
                 '}';
     }
 }

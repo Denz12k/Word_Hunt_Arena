@@ -49,76 +49,110 @@ public class MatchDAO {
 
         String sql = "INSERT INTO match_history (winner_username, winner_score, played_at, players_summary) VALUES (?, ?, ?, ?)";
         String playerSql = "INSERT INTO match_players (match_id, username, score) VALUES (?, ?, ?)";
-        try (Connection conn = dbManager.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            pstmt.setString(1, trimmedWinner);
-            pstmt.setInt(2, winnerScore);
-            pstmt.setString(3, playedAt);
-            pstmt.setString(4, safeSummary);
-            int affected = pstmt.executeUpdate();
-            if (affected <= 0) {
-                return false;
-            }
-
-            int matchId = -1;
-            try (ResultSet generatedKeys = pstmt.getGeneratedKeys()) {
-                if (generatedKeys.next()) {
-                    matchId = generatedKeys.getInt(1);
+        try (Connection conn = dbManager.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try (PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                pstmt.setString(1, trimmedWinner);
+                pstmt.setInt(2, winnerScore);
+                pstmt.setString(3, playedAt);
+                pstmt.setString(4, safeSummary);
+                int affected = pstmt.executeUpdate();
+                if (affected <= 0) {
+                    conn.rollback();
+                    return false;
                 }
-            }
-            if (matchId <= 0) {
-                try (Statement idStmt = conn.createStatement();
-                     ResultSet rs = idStmt.executeQuery("SELECT last_insert_rowid()")) {
-                    if (rs.next()) {
-                        matchId = rs.getInt(1);
+
+                int matchId = -1;
+                try (ResultSet generatedKeys = pstmt.getGeneratedKeys()) {
+                    if (generatedKeys.next()) {
+                        matchId = generatedKeys.getInt(1);
                     }
                 }
-            }
-
-            if (matchId > 0) {
-                Map<String, Map.Entry<String, Integer>> parsedPlayers = new LinkedHashMap<>();
-                if (!safeSummary.isBlank()) {
-                    String[] entries = safeSummary.split(",");
-                    for (String entry : entries) {
-                        String trimmedEntry = entry.trim();
-                        if (trimmedEntry.isEmpty()) {
-                            continue;
-                        }
-                        int colonIdx = trimmedEntry.indexOf(':');
-                        if (colonIdx > 0) {
-                            String pName = trimmedEntry.substring(0, colonIdx).trim();
-                            String scorePart = trimmedEntry.substring(colonIdx + 1).trim();
-                            int pScore = 0;
-                            try {
-                                pScore = Integer.parseInt(scorePart);
-                            } catch (NumberFormatException ignored) {
-                            }
-                            if (!pName.isEmpty()) {
-                                parsedPlayers.put(pName.toLowerCase(Locale.ROOT), Map.entry(pName, pScore));
-                            }
+                if (matchId <= 0) {
+                    try (Statement idStmt = conn.createStatement();
+                         ResultSet rs = idStmt.executeQuery("SELECT last_insert_rowid()")) {
+                        if (rs.next()) {
+                            matchId = rs.getInt(1);
                         }
                     }
                 }
-                if (!trimmedWinner.toLowerCase(Locale.ROOT).startsWith("none")
-                        && !trimmedWinner.toLowerCase(Locale.ROOT).startsWith("tie:")
-                        && !"N/A".equalsIgnoreCase(trimmedWinner)) {
-                    parsedPlayers.putIfAbsent(trimmedWinner.toLowerCase(Locale.ROOT), Map.entry(trimmedWinner, winnerScore));
+
+                if (matchId > 0) {
+                    Map<String, Map.Entry<String, Integer>> parsedPlayers = new LinkedHashMap<>();
+                    if (!safeSummary.isBlank()) {
+                        String[] entries = safeSummary.split(",");
+                        for (String entry : entries) {
+                            String trimmedEntry = entry.trim();
+                            if (trimmedEntry.isEmpty()) {
+                                continue;
+                            }
+                            int colonIdx = trimmedEntry.indexOf(':');
+                            if (colonIdx > 0) {
+                                String pName = trimmedEntry.substring(0, colonIdx).trim();
+                                String scorePart = trimmedEntry.substring(colonIdx + 1).trim();
+                                int pScore;
+                                try {
+                                    pScore = Integer.parseInt(scorePart);
+                                } catch (NumberFormatException ignored) {
+                                    // Skip malformed summary entry instead of inserting a bogus player row
+                                    continue;
+                                }
+                                if (!pName.isEmpty()) {
+                                    parsedPlayers.put(pName.toLowerCase(Locale.ROOT), Map.entry(pName, pScore));
+                                }
+                            }
+                        }
+                    }
+                    if (!isSentinelWinner(trimmedWinner)) {
+                        parsedPlayers.putIfAbsent(trimmedWinner.toLowerCase(Locale.ROOT), Map.entry(trimmedWinner, winnerScore));
+                    }
+
+                    if (!parsedPlayers.isEmpty()) {
+                        try (PreparedStatement playerStmt = conn.prepareStatement(playerSql)) {
+                            for (Map.Entry<String, Integer> p : parsedPlayers.values()) {
+                                playerStmt.setInt(1, matchId);
+                                playerStmt.setString(2, p.getKey());
+                                playerStmt.setInt(3, p.getValue());
+                                playerStmt.addBatch();
+                            }
+                            playerStmt.executeBatch();
+                        }
+                    }
                 }
 
-                try (PreparedStatement playerStmt = conn.prepareStatement(playerSql)) {
-                    for (Map.Entry<String, Integer> p : parsedPlayers.values()) {
-                        playerStmt.setInt(1, matchId);
-                        playerStmt.setString(2, p.getKey());
-                        playerStmt.setInt(3, p.getValue());
-                        playerStmt.addBatch();
-                    }
-                    playerStmt.executeBatch();
+                conn.commit();
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                try {
+                    conn.rollback();
+                } catch (SQLException rollbackEx) {
+                    e.addSuppressed(rollbackEx);
+                }
+                if (e instanceof RuntimeException) {
+                    throw (RuntimeException) e;
+                }
+                throw new RuntimeException("Error saving match record: " + e.getMessage(), e);
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ignored) {
                 }
             }
-            return true;
         } catch (SQLException e) {
             throw new RuntimeException("Error saving match record: " + e.getMessage(), e);
         }
+    }
+
+    private static boolean isSentinelWinner(String winner) {
+        if (winner == null || winner.isBlank()) {
+            return true;
+        }
+        String trimmed = winner.trim();
+        return "None".equalsIgnoreCase(trimmed)
+                || "None (No Words Found)".equalsIgnoreCase(trimmed)
+                || "N/A".equalsIgnoreCase(trimmed)
+                || trimmed.regionMatches(true, 0, "Tie: ", 0, 5);
     }
 
     /**

@@ -63,6 +63,10 @@ public class ClientHandler implements Runnable {
         String command = parts[0].trim().toUpperCase(Locale.ENGLISH);
 
         if (Protocol.CMD_JOIN_LOBBY.equals(command)) {
+            if (this.username != null && !this.username.isBlank()) {
+                sendMessage(Protocol.buildError("Already joined lobby on this connection."));
+                return;
+            }
             String user = parts.length > 1 ? parts[1].trim() : "";
             if (!user.isEmpty()) {
                 server.handleJoinLobby(user, this);
@@ -93,6 +97,26 @@ public class ClientHandler implements Runnable {
             }
             case Protocol.CMD_ACTIVATE_2X -> {
                 server.handleActivate2x(boundUser, this);
+            }
+            case Protocol.CMD_ACTIVATE_EXTRA_TIME -> {
+                server.handleActivateExtraTime(boundUser, this);
+            }
+            case Protocol.CMD_USE_FREE_LETTER -> {
+                server.handleUseFreeLetter(boundUser, this);
+            }
+            case Protocol.CMD_TRADE_OFFER -> {
+                String letterStr = parts.length > 2 ? parts[2].trim() : "";
+                char letter = letterStr.isEmpty() ? '\0' : Character.toUpperCase(letterStr.charAt(0));
+                int points = parts.length > 3 ? Protocol.parseIntSafe(parts[3], -1) : -1;
+                server.handleTradeOffer(boundUser, letter, points, this);
+            }
+            case Protocol.CMD_TRADE_ACCEPT -> {
+                String offerId = parts.length > 2 ? parts[2].trim() : "";
+                server.handleTradeAccept(boundUser, offerId, this);
+            }
+            case Protocol.CMD_TRADE_IGNORE -> {
+                String offerId = parts.length > 2 ? parts[2].trim() : "";
+                server.handleTradeIgnore(boundUser, offerId);
             }
             case Protocol.CMD_LEAVE_MATCH -> {
                 server.handleLeaveMatch(boundUser);

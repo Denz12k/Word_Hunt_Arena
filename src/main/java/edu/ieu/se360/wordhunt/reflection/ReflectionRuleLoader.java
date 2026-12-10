@@ -22,7 +22,8 @@ public class ReflectionRuleLoader {
     private static final String[] DEFAULT_POWERUP_CLASS_NAMES = {
             PACKAGE_PREFIX + "HintPowerUp",
             PACKAGE_PREFIX + "DoubleScorePowerUp",
-            PACKAGE_PREFIX + "ShufflePowerUp"
+            PACKAGE_PREFIX + "ExtraTimePowerUp",
+            PACKAGE_PREFIX + "FreeLetterPowerUp"
     };
 
     private static final String[] DEFAULT_SCORING_RULE_CLASS_NAMES = {

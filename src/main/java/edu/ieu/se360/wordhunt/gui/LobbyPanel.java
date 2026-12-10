@@ -21,7 +21,7 @@ import java.util.List;
  *     <li>Left/Center: All-Time Leaderboard ({@link JTable}) and Personal Match History ({@link JTable})
  *         queried over Java RMI ({@code LeaderboardRemoteService}) with a Refresh button.</li>
  *     <li>Right: Connected Lobby Players list ({@link JList}) and Real-Time Lobby Chat ({@link JTextArea} + input).</li>
- *     <li>Bottom: Prominent "START MATCH (90s)" button that broadcasts match start to all connected players.</li>
+ *     <li>Bottom: Prominent "START MATCH (120s)" button that broadcasts match start to all connected players.</li>
  * </ul>
  */
 public class LobbyPanel extends JPanel {
@@ -106,7 +106,7 @@ public class LobbyPanel extends JPanel {
         JPanel rightButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightButtons.setOpaque(false);
 
-        refreshButton = MainClientApp.createPrimaryButton("↻ Refresh Stats (RMI)", MainClientApp.COLOR_PRIMARY);
+        refreshButton = MainClientApp.createPrimaryButton("[R] Refresh Stats (RMI)", MainClientApp.COLOR_PRIMARY);
         refreshButton.setFont(new Font(MainClientApp.FONT_FAMILY, Font.BOLD, 13));
         refreshButton.addActionListener(e -> refreshRmiDataAsync());
 
@@ -247,11 +247,11 @@ public class LobbyPanel extends JPanel {
                 new EmptyBorder(12, 20, 12, 20)
         ));
 
-        JLabel infoLabel = new JLabel("Ready to compete? Pressing START MATCH launches the 90-second arena for everyone in the lobby!");
+        JLabel infoLabel = new JLabel("Ready to compete? Pressing START MATCH launches the 120-second (2 min) arena for everyone in the lobby!");
         infoLabel.setFont(new Font(MainClientApp.FONT_FAMILY, Font.BOLD, 13));
         infoLabel.setForeground(MainClientApp.COLOR_TEXT_MUTED);
 
-        startMatchButton = MainClientApp.createPrimaryButton(">> START MATCH (90s)", MainClientApp.COLOR_ACCENT_GREEN);
+        startMatchButton = MainClientApp.createPrimaryButton(">> START MATCH (120s)", MainClientApp.COLOR_ACCENT_GREEN);
         startMatchButton.setFont(new Font(MainClientApp.FONT_FAMILY, Font.BOLD, 16));
         startMatchButton.setPreferredSize(new Dimension(260, 48));
         startMatchButton.addActionListener(e -> {
@@ -362,7 +362,7 @@ public class LobbyPanel extends JPanel {
             @Override
             protected void done() {
                 refreshButton.setEnabled(true);
-                refreshButton.setText("↻ Refresh Stats (RMI)");
+                refreshButton.setText("[R] Refresh Stats (RMI)");
 
                 leaderboardModel.setRowCount(0);
                 int rank = 1;

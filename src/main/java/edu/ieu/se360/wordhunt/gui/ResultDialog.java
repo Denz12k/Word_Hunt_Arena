@@ -14,6 +14,7 @@ import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -46,6 +47,15 @@ public class ResultDialog extends JDialog {
         if (returnedToLobby.compareAndSet(false, true) && mainApp != null) {
             mainApp.returnToLobbyAfterMatch();
         }
+    }
+
+    /**
+     * Closes this dialog silently without triggering {@link MainClientApp#returnToLobbyAfterMatch()},
+     * e.g. when a new match starts while the previous result dialog is still open.
+     */
+    public void closeWithoutReturningToLobby() {
+        returnedToLobby.set(true);
+        dispose();
     }
 
     private void initUI(String winnerUsername,
@@ -82,7 +92,7 @@ public class ResultDialog extends JDialog {
                 ? "No Winner"
                 : winnerUsername;
 
-        JLabel trophyTitle = new JLabel("[*] MATCH OVER — WINNER: " + safeWinner.toUpperCase());
+        JLabel trophyTitle = new JLabel("[*] MATCH OVER — WINNER: " + safeWinner.toUpperCase(Locale.ENGLISH));
         trophyTitle.setFont(new Font(MainClientApp.FONT_FAMILY, Font.BOLD, 22));
         trophyTitle.setForeground(new Color(253, 224, 71));
         trophyTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -133,7 +143,7 @@ public class ResultDialog extends JDialog {
                         ps.getWordsFoundCount()
                 });
             }
-        } else if (!"No Winner".equals(safeWinner) && !safeWinner.toLowerCase().startsWith("none")) {
+        } else if (!"No Winner".equals(safeWinner) && !safeWinner.toLowerCase(Locale.ENGLISH).startsWith("none")) {
             standingsModel.addRow(new Object[]{"#1", safeWinner, winnerScore + " pts", "-"});
         }
 
@@ -197,7 +207,7 @@ public class ResultDialog extends JDialog {
         JPanel bottomPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 4));
         bottomPanel.setOpaque(false);
 
-        JButton backToLobbyButton = MainClientApp.createPrimaryButton("⬅ Back to Lobby", MainClientApp.COLOR_PRIMARY);
+        JButton backToLobbyButton = MainClientApp.createPrimaryButton("<- Back to Lobby", MainClientApp.COLOR_PRIMARY);
         backToLobbyButton.setFont(new Font(MainClientApp.FONT_FAMILY, Font.BOLD, 15));
         backToLobbyButton.setPreferredSize(new Dimension(240, 44));
         backToLobbyButton.addActionListener(e -> {

@@ -4,6 +4,7 @@ import edu.ieu.se360.wordhunt.engine.GameSession;
 
 import java.rmi.RemoteException;
 import java.rmi.server.UnicastRemoteObject;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -17,6 +18,7 @@ public class HintRemoteServiceImpl extends UnicastRemoteObject implements HintRe
 
     private volatile GameSession activeSession;
     private volatile Supplier<GameSession> sessionSupplier;
+    private volatile Predicate<String> eligibilityValidator;
 
     public HintRemoteServiceImpl() throws RemoteException {
         super();
@@ -46,6 +48,18 @@ public class HintRemoteServiceImpl extends UnicastRemoteObject implements HintRe
         this.sessionSupplier = sessionSupplier;
     }
 
+    /**
+     * Sets an eligibility validator (e.g., checking player is active in match and has remaining time > 0)
+     * that is invoked before granting a hint.
+     */
+    public void setEligibilityValidator(Predicate<String> eligibilityValidator) {
+        this.eligibilityValidator = eligibilityValidator;
+    }
+
+    public Predicate<String> getEligibilityValidator() {
+        return eligibilityValidator;
+    }
+
     public GameSession getActiveSession() {
         if (sessionSupplier != null) {
             GameSession supplied = sessionSupplier.get();
@@ -61,16 +75,22 @@ public class HintRemoteServiceImpl extends UnicastRemoteObject implements HintRe
         if (username == null || username.isBlank()) {
             return null;
         }
-        GameSession session = getActiveSession();
-        if (session == null || !session.isActive()) {
-            System.out.println("[RMI Hint] Hint requested by '" + username + "', but no active match is running.");
+        String trimmed = username.trim();
+        Predicate<String> validator = this.eligibilityValidator;
+        if (validator != null && !validator.test(trimmed)) {
+            System.out.println("[RMI Hint] Hint request denied for '" + trimmed + "' (player not eligible: time expired or left match).");
             return null;
         }
-        String hint = session.useHintPowerUp(username.trim());
+        GameSession session = getActiveSession();
+        if (session == null || !session.isActive()) {
+            System.out.println("[RMI Hint] Hint requested by '" + trimmed + "', but no active match is running.");
+            return null;
+        }
+        String hint = session.useHintPowerUp(trimmed);
         if (hint != null) {
-            System.out.println("[RMI Hint] Generated hint '" + hint + "' for user: " + username.trim());
+            System.out.println("[RMI Hint] Generated hint '" + hint + "' for user: " + trimmed);
         } else {
-            System.out.println("[RMI Hint] Hint request denied for '" + username.trim() + "' (already used or no unclaimed words).");
+            System.out.println("[RMI Hint] Hint request denied for '" + trimmed + "' (already used or no unclaimed words).");
         }
         return hint;
     }

@@ -66,20 +66,29 @@ class ScoreCalculatorAndReflectionTest {
     }
 
     @Test
-    @DisplayName("ReflectionRuleLoader dynamically reads @PowerUpInfo and @ScoringRuleInfo annotations at runtime")
+    @DisplayName("ReflectionRuleLoader dynamically reads all 4 @PowerUpInfo and @ScoringRuleInfo annotations at runtime")
     void testReflectionRuleLoaderReadsAnnotationsAtRuntime() {
         Map<String, PowerUpInfo> powerUpMeta = ruleLoader.getAllPowerUpMetadata();
-        assertEquals(3, powerUpMeta.size(), "All 3 default PowerUp classes should be loaded via Reflection");
+        assertEquals(4, powerUpMeta.size(), "All 4 default PowerUp classes should be loaded via Reflection");
 
         assertTrue(powerUpMeta.containsKey("HINT"));
         assertTrue(powerUpMeta.containsKey("DOUBLE_SCORE"));
-        assertTrue(powerUpMeta.containsKey("SHUFFLE"));
+        assertTrue(powerUpMeta.containsKey("EXTRA_TIME"));
+        assertTrue(powerUpMeta.containsKey("FREE_LETTER"));
 
         PowerUpInfo doubleScoreInfo = ruleLoader.getPowerUpInfo("DOUBLE_SCORE");
         assertNotNull(doubleScoreInfo);
         assertEquals("DOUBLE_SCORE", doubleScoreInfo.code());
         assertEquals("2x Score Multiplier", doubleScoreInfo.name());
         assertEquals(2, doubleScoreInfo.multiplier());
+
+        PowerUpInfo extraTimeInfo = ruleLoader.getPowerUpInfo("EXTRA_TIME");
+        assertNotNull(extraTimeInfo);
+        assertEquals("EXTRA_TIME", extraTimeInfo.code());
+
+        PowerUpInfo freeLetterInfo = ruleLoader.getPowerUpInfo("FREE_LETTER");
+        assertNotNull(freeLetterInfo);
+        assertEquals("FREE_LETTER", freeLetterInfo.code());
 
         List<ScoringRuleInfo> scoringRuleMeta = ruleLoader.getScoringRuleMetadata();
         assertFalse(scoringRuleMeta.isEmpty(), "ScoringRule classes annotated with @ScoringRuleInfo must be loaded");

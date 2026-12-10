@@ -56,10 +56,16 @@ public class GameClient {
         if (connected) {
             return;
         }
+        final Socket localSocket;
+        final BufferedReader localIn;
+        final PrintWriter localOut;
         try {
-            socket = new Socket(host, port);
-            in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-            out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
+            localSocket = new Socket(host, port);
+            localIn = new BufferedReader(new InputStreamReader(localSocket.getInputStream(), StandardCharsets.UTF_8));
+            localOut = new PrintWriter(new OutputStreamWriter(localSocket.getOutputStream(), StandardCharsets.UTF_8), true);
+            socket = localSocket;
+            in = localIn;
+            out = localOut;
             connected = true;
         } catch (IOException e) {
             connected = false;
@@ -67,10 +73,7 @@ public class GameClient {
             throw e;
         }
 
-
-
-
-        listenerThread = new Thread(this::listenLoop, "WordHunt-ClientListener");
+        listenerThread = new Thread(() -> listenLoop(localSocket, localIn, localOut), "WordHunt-ClientListener");
         listenerThread.setDaemon(true);
         listenerThread.start();
     }
@@ -86,45 +89,61 @@ public class GameClient {
         }
     }
 
-    private void listenLoop() {
+    private void listenLoop(Socket localSocket, BufferedReader localIn, PrintWriter localOut) {
         try {
             String line;
-            while (connected && (line = in.readLine()) != null) {
+            while (connected && this.socket == localSocket && (line = localIn.readLine()) != null) {
                 String trimmed = line.trim();
                 if (!trimmed.isEmpty()) {
                     dispatchServerMessage(trimmed);
                 }
             }
-            if (connected) {
-                connected = false;
+            boolean shouldNotify = false;
+            synchronized (this) {
+                if (connected && this.socket == localSocket) {
+                    connected = false;
+                    shouldNotify = true;
+                }
+            }
+            if (shouldNotify) {
                 notifyConnectionClosed("Server closed the connection.");
             }
         } catch (IOException e) {
-            if (connected) {
-                connected = false;
+            boolean shouldNotify = false;
+            synchronized (this) {
+                if (connected && this.socket == localSocket) {
+                    connected = false;
+                    shouldNotify = true;
+                }
+            }
+            if (shouldNotify) {
                 notifyConnectionClosed("Connection lost: " + e.getMessage());
             }
         } finally {
-            closeSocketResources();
+            closeLocalResources(localSocket, localIn, localOut);
+        }
+    }
+
+    private void closeLocalResources(Socket targetSocket, BufferedReader targetIn, PrintWriter targetOut) {
+        try {
+            if (targetIn != null) {
+                targetIn.close();
+            }
+        } catch (IOException ignored) {
+        }
+        if (targetOut != null) {
+            targetOut.close();
+        }
+        try {
+            if (targetSocket != null && !targetSocket.isClosed()) {
+                targetSocket.close();
+            }
+        } catch (IOException ignored) {
         }
     }
 
     private synchronized void closeSocketResources() {
-        try {
-            if (in != null) {
-                in.close();
-            }
-        } catch (IOException ignored) {
-        }
-        if (out != null) {
-            out.close();
-        }
-        try {
-            if (socket != null && !socket.isClosed()) {
-                socket.close();
-            }
-        } catch (IOException ignored) {
-        }
+        closeLocalResources(socket, in, out);
     }
 
 
@@ -164,16 +183,18 @@ public class GameClient {
             }
             case Protocol.MSG_MATCH_STARTED -> {
                 String lettersCsv = parts.length > 1 ? parts[1] : "";
-                int duration = parts.length > 2 ? Protocol.parseIntSafe(parts[2], 90) : 90;
+                int duration = parts.length > 2 ? Protocol.parseIntSafe(parts[2], GameServer.DEFAULT_MATCH_DURATION_SECONDS) : GameServer.DEFAULT_MATCH_DURATION_SECONDS;
                 List<Character> boardLetters = Protocol.parseBoardLetters(lettersCsv);
                 for (ServerMessageListener l : listeners) {
                     try { l.onMatchStarted(boardLetters, duration); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_TIMER_TICK -> {
-                int remaining = parts.length > 1 ? Protocol.parseIntSafe(parts[1], 0) : 0;
+                int myRemaining = parts.length > 1 ? Protocol.parseIntSafe(parts[1], 0) : 0;
+                int maxMatchRemaining = parts.length > 2 ? Protocol.parseIntSafe(parts[2], myRemaining) : myRemaining;
                 for (ServerMessageListener l : listeners) {
-                    try { l.onTimerTick(remaining); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                    try { l.onTimerTick(myRemaining); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                    try { l.onPlayerTimerTick(myRemaining, maxMatchRemaining); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_WORD_LOCKED -> {
@@ -212,6 +233,56 @@ public class GameClient {
                 boolean success = parts.length > 2 && Boolean.parseBoolean(parts[2].trim());
                 for (ServerMessageListener l : listeners) {
                     try { l.onDoubleScoreActivated(user, success); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                }
+            }
+            case Protocol.MSG_EXTRA_TIME_ACTIVATED -> {
+                String user = parts.length > 1 ? parts[1] : "";
+                int addedSeconds = parts.length > 2 ? Protocol.parseIntSafe(parts[2], 30) : 30;
+                int newRemainingSeconds = parts.length > 3 ? Protocol.parseIntSafe(parts[3], 0) : 0;
+                for (ServerMessageListener l : listeners) {
+                    try { l.onExtraTimeActivated(user, addedSeconds, newRemainingSeconds); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                }
+            }
+            case Protocol.MSG_FREE_LETTER_GRANTED -> {
+                String user = parts.length > 1 ? parts[1] : "";
+                char letter = (parts.length > 2 && !parts[2].isBlank()) ? Character.toUpperCase(parts[2].trim().charAt(0)) : '\0';
+                for (ServerMessageListener l : listeners) {
+                    try { l.onFreeLetterGranted(user, letter); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                }
+            }
+            case Protocol.MSG_TRADE_OFFER_RECEIVED -> {
+                String offerId = parts.length > 1 ? parts[1] : "";
+                String buyer = parts.length > 2 ? parts[2] : "";
+                char letter = (parts.length > 3 && !parts[3].isBlank()) ? Character.toUpperCase(parts[3].trim().charAt(0)) : '\0';
+                int points = parts.length > 4 ? Protocol.parseIntSafe(parts[4], 0) : 0;
+                int timeoutSeconds = parts.length > 5 ? Protocol.parseIntSafe(parts[5], 15) : 15;
+                for (ServerMessageListener l : listeners) {
+                    try { l.onTradeOfferReceived(offerId, buyer, letter, points, timeoutSeconds); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                }
+            }
+            case Protocol.MSG_TRADE_COMPLETED -> {
+                String offerId = parts.length > 1 ? parts[1] : "";
+                String buyer = parts.length > 2 ? parts[2] : "";
+                String seller = parts.length > 3 ? parts[3] : "";
+                char letter = (parts.length > 4 && !parts[4].isBlank()) ? Character.toUpperCase(parts[4].trim().charAt(0)) : '\0';
+                int points = parts.length > 5 ? Protocol.parseIntSafe(parts[5], 0) : 0;
+                for (ServerMessageListener l : listeners) {
+                    try { l.onTradeCompleted(offerId, buyer, seller, letter, points); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                }
+            }
+            case Protocol.MSG_TRADE_EXPIRED -> {
+                String offerId = parts.length > 1 ? parts[1] : "";
+                String buyer = parts.length > 2 ? parts[2] : "";
+                char letter = (parts.length > 3 && !parts[3].isBlank()) ? Character.toUpperCase(parts[3].trim().charAt(0)) : '\0';
+                String reason = parts.length > 4 ? parts[4] : "Offer expired";
+                for (ServerMessageListener l : listeners) {
+                    try { l.onTradeExpired(offerId, buyer, letter, reason); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
+                }
+            }
+            case Protocol.MSG_TRADE_REJECTED -> {
+                String reason = parts.length > 1 ? parts[1] : "Trade rejected";
+                for (ServerMessageListener l : listeners) {
+                    try { l.onTradeRejected(reason); } catch (Exception e) { System.err.println("[GameClient] Listener error: " + e.getMessage()); }
                 }
             }
             case Protocol.MSG_ERROR -> {
@@ -274,6 +345,46 @@ public class GameClient {
 
     public void activateDoubleScore() {
         activateDoubleScore(this.username);
+    }
+
+    public void activateExtraTime(String username) {
+        sendRawMessage(Protocol.buildActivateExtraTime(username));
+    }
+
+    public void activateExtraTime() {
+        activateExtraTime(this.username);
+    }
+
+    public void useFreeLetter(String username) {
+        sendRawMessage(Protocol.buildUseFreeLetter(username));
+    }
+
+    public void useFreeLetter() {
+        useFreeLetter(this.username);
+    }
+
+    public void sendTradeOffer(String username, char letter, int points) {
+        sendRawMessage(Protocol.buildTradeOffer(username, letter, points));
+    }
+
+    public void sendTradeOffer(char letter, int points) {
+        sendTradeOffer(this.username, letter, points);
+    }
+
+    public void acceptTradeOffer(String username, String offerId) {
+        sendRawMessage(Protocol.buildTradeAccept(username, offerId));
+    }
+
+    public void acceptTradeOffer(String offerId) {
+        acceptTradeOffer(this.username, offerId);
+    }
+
+    public void ignoreTradeOffer(String username, String offerId) {
+        sendRawMessage(Protocol.buildTradeIgnore(username, offerId));
+    }
+
+    public void ignoreTradeOffer(String offerId) {
+        ignoreTradeOffer(this.username, offerId);
     }
 
     public void leaveMatch(String username) {
