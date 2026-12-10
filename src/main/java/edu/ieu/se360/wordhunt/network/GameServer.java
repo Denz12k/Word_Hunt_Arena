@@ -12,12 +12,16 @@ import edu.ieu.se360.wordhunt.model.PlayerScore;
 import edu.ieu.se360.wordhunt.rmi.RmiServerManager;
 
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.rmi.RemoteException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -141,11 +145,14 @@ public class GameServer {
         running = true;
         System.out.println("==============================================================");
         System.out.println(" Word Hunt Arena - Server Started");
-        System.out.println(" TCP Socket Port : " + tcpPort);
+        String advertisedHost = System.getProperty("java.rmi.server.hostname");
+        String lanIp = (advertisedHost != null && !advertisedHost.isBlank()) ? advertisedHost : detectLanIpv4Address();
+        System.out.println(" LAN IP (Other PCs): " + lanIp + "  (Same PC: localhost)");
+        System.out.println(" TCP Socket Port   : " + tcpPort);
         if (rmiServerManager != null) {
-            System.out.println(" RMI Registry Port: " + rmiServerManager.getPort());
+            System.out.println(" RMI Registry Port : " + rmiServerManager.getPort());
         }
-        System.out.println(" Match Duration   : " + matchDurationSeconds + " seconds");
+        System.out.println(" Match Duration    : " + matchDurationSeconds + " seconds");
         System.out.println(" Waiting for players to connect...");
         System.out.println("==============================================================");
 
@@ -1253,9 +1260,68 @@ public class GameServer {
     }
 
     /**
+     * Detects the machine's primary non-loopback LAN IPv4 address so remote clients on the same
+     * Wi-Fi/LAN can connect to Java RMI stubs without hitting 127.0.0.1 or virtual adapters.
+     */
+    public static String detectLanIpv4Address() {
+        String fallbackSiteLocal = null;
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface nif = interfaces.nextElement();
+                if (!nif.isUp() || nif.isLoopback() || nif.isVirtual()) {
+                    continue;
+                }
+                String displayName = (nif.getDisplayName() != null ? nif.getDisplayName() : nif.getName()).toLowerCase(Locale.ENGLISH);
+                boolean looksVirtual = displayName.contains("virtual")
+                        || displayName.contains("vmware")
+                        || displayName.contains("vbox")
+                        || displayName.contains("hyper-v")
+                        || displayName.contains("wsl")
+                        || displayName.contains("docker")
+                        || displayName.contains("vpn")
+                        || displayName.contains("tailscale")
+                        || displayName.contains("zerotier");
+
+                Enumeration<InetAddress> addresses = nif.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress addr = addresses.nextElement();
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && addr.isSiteLocalAddress()) {
+                        if (!looksVirtual) {
+                            return addr.getHostAddress();
+                        }
+                        if (fallbackSiteLocal == null) {
+                            fallbackSiteLocal = addr.getHostAddress();
+                        }
+                    }
+                }
+            }
+            if (fallbackSiteLocal != null) {
+                return fallbackSiteLocal;
+            }
+            InetAddress localHost = InetAddress.getLocalHost();
+            if (localHost != null && !localHost.isLoopbackAddress()) {
+                return localHost.getHostAddress();
+            }
+        } catch (Exception ignored) {
+        }
+        return "localhost";
+    }
+
+    /**
      * Main entry point to start both the Java RMI Registry/Services and the Multithreaded TCP Socket Server.
      */
     public static void main(String[] args) {
+        if (System.getProperty("java.rmi.server.hostname") == null
+                || System.getProperty("java.rmi.server.hostname").isBlank()) {
+            String detectedIp = detectLanIpv4Address();
+            if (detectedIp != null && !detectedIp.isBlank()
+                    && !"127.0.0.1".equals(detectedIp)
+                    && !"localhost".equalsIgnoreCase(detectedIp)) {
+                System.setProperty("java.rmi.server.hostname", detectedIp);
+            }
+        }
+
         ConfigManager config = ConfigManager.getInstance();
         int tcpPort = config.getTcpPort();
         int rmiPort = config.getRmiPort();

@@ -50,15 +50,27 @@
 mvn clean test
 ```
 
-### Compile, Test & Copy Runtime Dependencies
+### Build Portable Single-File JAR (Recommended for LAN & Sharing)
 ```bash
-mvn clean test dependency:copy-dependencies
+mvn clean package
 ```
+This runs all **29 JUnit 5 tests** and produces a self-contained portable Uber-JAR at **`target/WordHuntArena-all.jar`** (bundling all classes, `dictionary_en.json`, `config.json`, Gson, and SQLite JDBC — no Maven or extra libraries required on other computers, only Java 17+).
 
 ### Quick-Start Presentation Scripts (Windows)
-1. **Start the Server:** Double-click **`run_server.bat`** (or run it from terminal). This starts both the **Java RMI Registry (Port 1099)** and the **TCP Socket Game Server (Port 5555)**.
+1. **Start the Server:** Double-click **`run_server.bat`** (or run it from terminal). This starts both the **Java RMI Registry (Port 1099)** and the **TCP Socket Game Server (Port 5555)**, automatically detects your LAN IPv4 address for Java RMI (`java.rmi.server.hostname`), and prints **`LAN IP (Other PCs): <your-ip>`** in the console.
 2. **Launch Players (Clients):** Double-click **`run_client.bat`** twice (or more) to open independent Swing Player windows side-by-side.
-3. **Play a Demo Match:**
-   - Register/Login as **Player 1** in the first window and **Player 2** in the second window.
+3. **Playing Across Multiple Laptops on the Same Wi-Fi / LAN:**
+   - Send **`target/WordHuntArena-all.jar`** + **`run_client.bat`** (or your `WordHuntArena_Client_Portable.zip`) to any laptop with Java 17+.
+   - On the server laptop, allow Java through Windows Defender Firewall when prompted.
+   - On other laptops, extract the ZIP, double-click **`run_client.bat`** (or `WordHuntArena-all.jar`), enter the server's **`LAN IP`** (shown in the server console) into `Server IP / Host`, and log in!
+4. **Play a Demo Match:**
+   - Register/Login as **Player 1** and **Player 2** (or more).
    - Exchange messages in the **Live Lobby Chat**, then click **`>> START MATCH (120s)`**.
    - Race to submit words, test the **4-choose-3 Power-Ups** (`[Hint] (RMI)`, `[2x Score]`, `[+30s Time]`, `[Free Letter]`), unlimited **`[Shuffle Board]`**, and **Letter Trading**, and inspect the end-of-match summary dialog and updated RMI leaderboards.
+
+---
+
+## 4. Documentation & Reports (`Reports/`)
+- `Reports/1_WordHuntArena_Genel_Proje_Raporu.pdf` — Complete project overview, gameplay rules, features, and Java technologies summary.
+- `Reports/2_WordHuntArena_Calistirma_Kilavuzu.pdf` — Build, test, portable ZIP packaging, localhost, and multi-laptop LAN setup guide.
+- `Reports/3_WordHuntArena_Kod_Agaci_ve_Java_Yapilari.pdf` — Full package/class directory tree and SE 360 Java concepts-to-code mapping for presentation Q&A.
